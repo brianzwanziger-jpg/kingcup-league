@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#102b25"><title>KingCup Bowl Pick'em</title>
+<style>:root{font:16px -apple-system,BlinkMacSystemFont,system-ui,sans-serif;color:#eef5ee;background:#0a1715}*{box-sizing:border-box}body{margin:0;padding:20px 15px 80px}.shell{max-width:680px;margin:auto}h1{font-size:26px;color:#e9c36a}h2{font-size:20px;margin:2px 0 10px}.card{background:#142d26;border:1px solid #426753;border-radius:18px;padding:17px;margin:14px 0}.muted{color:#b6c8bb;font-size:14px}.game{padding:18px 0;border-top:1px solid #365447}.game:first-child{border-top:0}.teams{display:grid;grid-template-columns:1fr 1fr;gap:9px;margin-top:10px}.team{border:1px solid #708b76;border-radius:10px;padding:14px 8px;text-align:center;min-height:56px;display:flex;align-items:center;justify-content:center;font-weight:650;cursor:pointer;overflow-wrap:anywhere}.team:has(input:checked){border:2px solid #e7bd62;background:#37533e;color:#ffe6a9}.team input{position:absolute;opacity:0;pointer-events:none}button{font:inherit;background:#e1b55a;color:#142019;font-weight:800;border:0;border-radius:12px;padding:14px;cursor:pointer}button:disabled{opacity:.5}.row{display:flex;justify-content:space-between;gap:12px;align-items:center;flex-wrap:wrap}.bar{height:8px;background:#2e4a3e;border-radius:99px;overflow:hidden}.bar span{display:block;height:100%;background:#e1b55a;width:0}.sticky{position:sticky;top:0;background:#0a1715f5;padding:12px 0;z-index:4}.notice{background:#2b422e;padding:12px;border-radius:10px}a{color:#e9c36a}</style>
+</head><body><main class="shell"><h1>🏈 KingCup Bowl Pick'em</h1><div id="content" class="card">Loading your private picks…</div></main>
+<script src="config.js"></script><script>
+(()=>{
+const token=new URLSearchParams(location.search).get('token');
+const root=document.getElementById('content');
+const esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const conf=window.KINGCUP_CONFIG;
+async function call(name,args){const r=await fetch(conf.url.replace(/\/$/,'')+'/rest/v1/rpc/'+name,{method:'POST',headers:{'Content-Type':'application/json','apikey':conf.anonKey,'Authorization':'Bearer '+conf.anonKey},body:JSON.stringify(args)});const j=await r.json().catch(()=>null);if(!r.ok)throw Error(j?.message||j?.error||'Could not load picks');return j}
+const draftKey='kingcup-bowl-draft-'+token;
+async function load(success){
+ try{
+  if(!token)throw Error('Your private invitation link is missing.');
+  const v=await call('bpk_invitation',{p_token:token});
+  const locked=v.locked||Date.now()>=Date.parse(v.deadline);
+  const cached=JSON.parse(sessionStorage.getItem(draftKey)||'null');
+  const picks=(!locked&&cached&&typeof cached==='object'?cached:v.picks)||{};
+  const games=v.games||[];
+  root.innerHTML='<h2>'+esc(v.name)+'</h2><p class="muted">Choose the winner of every college football bowl matchup. All picks lock together before the first game.</p><p><b>Deadline:</b> '+esc(new Date(v.deadline).toLocaleString())+'</p><p class="notice">'+(locked?'Picks are locked. Saved picks are listed below.':'Your picks are private until the deadline. You can change and resubmit before the deadline.')+'</p>'+(success?'<p class="notice">✓ All '+games.length+' picks were saved!</p>':'')+'<div class="sticky"><div class="row"><b id="progressText"></b><span class="muted">'+(v.submitted?'Previously submitted':'Not submitted yet')+'</span></div><div class="bar"><span id="progressFill"></span></div></div><div id="gameList">'+games.map((g,i)=>'<section class="game" data-game="'+esc(g.id)+'"><div class="muted">'+(i+1)+' of '+games.length+' · '+esc(g.bowl)+' · '+esc(new Date(g.kickoff).toLocaleString())+'</div><div class="teams">'+[g.away,g.home].map(t=>'<label class="team"><input type="radio" name="game'+i+'" value="'+esc(t)+'" '+(picks[g.id]===t?'checked':'')+' '+(locked?'disabled':'')+'><span>'+esc(t)+'</span></label>').join('')+'</div></section>').join('')+'</div>'+(locked?'':'<button style="width:100%" id="savePicks">Save all my bowl picks</button><p class="muted" id="saveStatus" role="status"></p>');
+  const count=()=>{let n=0;for(const g of games){if(picks[g.id]===g.away||picks[g.id]===g.home)n++}root.querySelector('#progressText').textContent=n+' / '+games.length+' picked';root.querySelector('#progressFill').style.width=(games.length?100*n/games.length:0)+'%';return n};
+  root.querySelectorAll('.game').forEach(div=>div.querySelectorAll('input').forEach(input=>input.addEventListener('change',()=>{picks[div.dataset.game]=input.value;sessionStorage.setItem(draftKey,JSON.stringify(picks));count()})));
+  count();
+  if(!locked)root.querySelector('#savePicks').onclick=async()=>{
+   const msg=root.querySelector('#saveStatus');
+   if(count()!==games.length){msg.textContent='Please choose a winner for every game before submitting.';return}
+   const b=root.querySelector('#savePicks');b.disabled=true;msg.textContent='Saving your selections…';
+   try{await call('bpk_submit',{p_token:token,p_picks:picks});sessionStorage.removeItem(draftKey);await load(true)}
+   catch(e){msg.textContent=e.message;b.disabled=false}
+  };
+ }catch(e){root.textContent='Unable to open Bowl Pick’em: '+e.message}
+}
+load();
+})();
+</script></body></html>
