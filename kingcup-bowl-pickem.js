@@ -50,10 +50,19 @@ function draftList(host){
  draft.map((g,i)=>'<div class="item row between" style="gap:9px"><span style="min-width:0;flex:1"><b>'+safe(g.bowl)+'</b><br><span class="note">'+safe(g.away)+' vs '+safe(g.home)+' · '+safe(stamp(g.kickoff))+'</span></span><button class="secondary" data-bowl-remove="'+i+'">Remove</button></div>').join('')+'<p class="note">Remove any games you do not want included before saving and publishing.</p>';
  host.querySelectorAll('[data-bowl-remove]').forEach(b=>b.onclick=()=>{draft.splice(Number(b.dataset.bowlRemove),1);draftList(host)});
 }
-function leaderRows(members,games){
+function leaderRows(members,games,locked){
  const done=games.filter(g=>g.winner).length;
- return '<p class="note">'+done+' of '+games.length+' games finalized · 1 point for each correct winner</p>'+
- members.slice().map(m=>({...m,correct:Number(m.correct)||0})).sort((a,b)=>b.correct-a.correct||a.name.localeCompare(b.name)).map((m,i,all)=>'<div class="item row between"><span><b>'+(all.findIndex(x=>x.correct===m.correct)+1)+'. '+safe(m.name)+'</b><br><span class="note">'+(m.submitted?'Submitted':'Not submitted')+'</span></span><b class="score">'+m.correct+' pt'+(m.correct===1?'':'s')+'</b></div>').join('');
+ const ranked=members.slice().map(m=>({...m,correct:Number(m.correct)||0})).sort((a,b)=>b.correct-a.correct||a.name.localeCompare(b.name));
+ return '<p class="note">'+done+' of '+games.length+' games finalized · 1 point per correct winner</p>'+
+ ranked.map((m,i,all)=>{
+  const rank=all.findIndex(x=>x.correct===m.correct)+1;
+  const details=locked?(m.submitted?'<div class="kc-bowl-manager-picks">'+games.map(g=>{
+   const pick=m.picks?.[g.id]||'No pick';
+   const result=g.winner?(pick===g.winner?' ✓':' ✕'):'';
+   return '<div class="mini kc-bowl-pick-detail"><span>'+safe(g.bowl)+'</span><b>'+safe(pick)+result+'</b></div>'
+  }).join('')+'</div>':'<p class="note">No picks submitted.</p>'):'<p class="note">Selections remain private until the shared pick deadline.</p>';
+  return '<details class="item kc-bowl-manager" data-bowl-member="'+safe(m.id)+'"><summary class="kc-bowl-manager-summary"><span class="kc-bowl-manager-name"><b>'+rank+'. '+safe(m.name)+'</b><small>'+(m.submitted?'Picks submitted':'Not submitted')+'</small></span><span class="kc-bowl-manager-points"><b>'+m.correct+' pt'+(m.correct===1?'':'s')+'</b><span aria-hidden="true">⌄</span></span></summary>'+details+'</details>'
+ }).join('');
 }
 async function bowlDetail(){
  const container=$('eventDetail');if(!container)return;
@@ -66,9 +75,9 @@ async function bowlDetail(){
   let admin=null;
   if(isAdmin()){admin=await rpc('bpk_admin_status',{p_season:season},true);try{phones=await rpc('gd_phone_list',{},true)||{}}catch{}}
   if(state){
-   box.innerHTML='<h3>2026–27 Bowl Picks</h3><p><b>'+state.games.length+' games</b> · Picks lock '+safe(stamp(state.deadline))+'</p><p class="note">'+(state.locked?'Picks are locked.':'Managers can still submit or update their picks.')+'</p><p><b>'+state.members.filter(m=>m.submitted).length+' of '+state.members.length+' submitted</b></p><h3>Current Bowl Standings</h3><div id="bowlLiveLeaderboard">'+leaderRows(state.members,state.games)+'</div>'+
-   '<details><summary class="sectionhead">Bowl matchups &amp; results ('+state.games.length+')</summary><div id="bowlLiveResults">'+state.games.map(g=>'<div class="item"><b>'+safe(g.bowl)+'</b><div class="note">'+safe(g.away)+' vs '+safe(g.home)+' · '+safe(stamp(g.kickoff))+'</div><div>'+safe(g.winner?'Winner: '+g.winner :'Awaiting final result')+'</div></div>').join('')+'</div></details>'+
-   (state.locked?'<details><summary class="sectionhead">Everyone’s locked picks</summary>'+state.members.map(m=>'<details class="item"><summary><b>'+safe(m.name)+'</b> · '+Number(m.correct||0)+' correct</summary>'+state.games.map(g=>'<div class="mini">'+safe(g.bowl)+': '+safe(m.picks?.[g.id]||'No pick')+(g.winner?(m.picks?.[g.id]===g.winner?' ✓':' ✕'):'')+'</div>').join('')+'</details>').join('')+'</details>':'');
+   box.innerHTML='<h3>2026–27 Bowl Picks</h3><p><b>'+state.games.length+' games</b> · Picks lock '+safe(stamp(state.deadline))+'</p><p class="note">'+(state.locked?'Picks are locked.':'Managers can still submit or update their picks.')+'</p><p><b>'+state.members.filter(m=>m.submitted).length+' of '+state.members.length+' submitted</b></p><h3>Current Bowl Standings</h3><p class="note">Tap a manager’s name to view their bowl picks'+(state.locked?'.': ' after all picks lock.')+'</p><div id="bowlLiveLeaderboard">'+leaderRows(state.members,state.games,state.locked)+'</div>'+
+   (state.members.length&&state.members.every(m=>m.submitted)?'':'<details><summary class="sectionhead">Bowl matchups &amp; results ('+state.games.length+')</summary><div id="bowlLiveResults">'+state.games.map(g=>'<div class="item"><b>'+safe(g.bowl)+'</b><div class="note">'+safe(g.away)+' vs '+safe(g.home)+' · '+safe(stamp(g.kickoff))+'</div><div>'+safe(g.winner?'Winner: '+g.winner :'Awaiting final result')+'</div></div>').join('')+'</div></details>')+
+   '';
    if(admin)adminPublished(box,admin);
   }else if(admin){
    adminDraft(box,admin);
@@ -164,12 +173,13 @@ setInterval(async()=>{
  try{
   const state=await rpc('bpk_public',{p_season:season});
   const el=document.getElementById('bowlLiveLeaderboard');
-  if(state&&el)el.innerHTML=leaderRows(state.members,state.games);
+  if(state&&el){const expanded=new Set([...el.querySelectorAll('details[data-bowl-member][open]')].map(d=>d.dataset.bowlMember));el.innerHTML=leaderRows(state.members,state.games,state.locked);el.querySelectorAll('details[data-bowl-member]').forEach(d=>{if(expanded.has(d.dataset.bowlMember))d.open=true})}
   const results=document.getElementById('bowlLiveResults');
   if(state&&results)results.innerHTML=state.games.map(g=>'<div class="item"><b>'+safe(g.bowl)+'</b><div class="note">'+safe(g.away)+' vs '+safe(g.home)+' · '+safe(stamp(g.kickoff))+'</div><div>'+safe(g.winner?'Winner: '+g.winner:'Awaiting final result')+'</div></div>').join('');
  }catch(err){console.warn('Bowl leaderboard refresh failed',err)}
  finally{bowlLeaderboardRefreshing=false}
 },60000);
+const bowlStyle=document.createElement('style');bowlStyle.textContent='.kc-bowl-manager-summary{list-style:none;cursor:pointer;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:7px 0}.kc-bowl-manager-summary::-webkit-details-marker{display:none}.kc-bowl-manager-name{min-width:0;display:flex;flex-direction:column;gap:4px}.kc-bowl-manager-name small{font-size:12px;color:#aebfb4}.kc-bowl-manager-points{white-space:nowrap;display:flex;align-items:center;gap:11px;color:#e2ba63}.kc-bowl-manager-points span{font-size:20px;transition:transform .2s}.kc-bowl-manager[open] .kc-bowl-manager-points span{transform:rotate(180deg)}.kc-bowl-manager-picks{margin-top:8px;border-top:1px solid #365447;padding-top:8px}.kc-bowl-pick-detail{display:flex;justify-content:space-between;gap:12px;align-items:center;padding:9px 0;border-bottom:1px solid #304b40}.kc-bowl-pick-detail span{flex:1;min-width:0}.kc-bowl-pick-detail b{text-align:right;flex:1;min-width:0;overflow-wrap:anywhere}';document.head.appendChild(bowlStyle);
 const previous=detail;
 detail=function(){if(chosen==='e1'&&tab==='events'){bowlDetail();return}return previous()};
 })();
