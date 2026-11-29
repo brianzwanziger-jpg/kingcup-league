@@ -53,7 +53,7 @@ function draftList(host){
 function leaderRows(members,games){
  const done=games.filter(g=>g.winner).length;
  return '<p class="note">'+done+' of '+games.length+' games finalized · 1 point for each correct winner</p>'+
- members.slice().map(m=>({...m,correct:Number(m.correct)||0})).sort((a,b)=>b.correct-a.correct||a.name.localeCompare(b.name)).map((m,i)=>'<div class="item row between"><span><b>'+(i+1)+'. '+safe(m.name)+'</b><br><span class="note">'+(m.submitted?'Submitted':'Not submitted')+'</span></span><b class="score">'+m.correct+' correct</b></div>').join('');
+ members.slice().map(m=>({...m,correct:Number(m.correct)||0})).sort((a,b)=>b.correct-a.correct||a.name.localeCompare(b.name)).map((m,i,all)=>'<div class="item row between"><span><b>'+(all.findIndex(x=>x.correct===m.correct)+1)+'. '+safe(m.name)+'</b><br><span class="note">'+(m.submitted?'Submitted':'Not submitted')+'</span></span><b class="score">'+m.correct+' pt'+(m.correct===1?'':'s')+'</b></div>').join('');
 }
 async function bowlDetail(){
  const container=$('eventDetail');if(!container)return;
@@ -66,8 +66,8 @@ async function bowlDetail(){
   let admin=null;
   if(isAdmin()){admin=await rpc('bpk_admin_status',{p_season:season},true);try{phones=await rpc('gd_phone_list',{},true)||{}}catch{}}
   if(state){
-   box.innerHTML='<h3>2026–27 Bowl Picks</h3><p><b>'+state.games.length+' games</b> · Picks lock '+safe(stamp(state.deadline))+'</p><p class="note">'+(state.locked?'Picks are locked.':'Managers can still submit or update their picks.')+'</p><p><b>'+state.members.filter(m=>m.submitted).length+' of '+state.members.length+' submitted</b></p><h3>Current Bowl Standings</h3>'+leaderRows(state.members,state.games)+
-   '<details><summary class="sectionhead">Bowl matchups &amp; results ('+state.games.length+')</summary>'+state.games.map(g=>'<div class="item"><b>'+safe(g.bowl)+'</b><div class="note">'+safe(g.away)+' vs '+safe(g.home)+' · '+safe(stamp(g.kickoff))+'</div><div>'+safe(g.winner?'Winner: '+g.winner:'Awaiting final result')+'</div></div>').join('')+'</details>'+
+   box.innerHTML='<h3>2026–27 Bowl Picks</h3><p><b>'+state.games.length+' games</b> · Picks lock '+safe(stamp(state.deadline))+'</p><p class="note">'+(state.locked?'Picks are locked.':'Managers can still submit or update their picks.')+'</p><p><b>'+state.members.filter(m=>m.submitted).length+' of '+state.members.length+' submitted</b></p><h3>Current Bowl Standings</h3><div id="bowlLiveLeaderboard">'+leaderRows(state.members,state.games)+'</div>'+
+   '<details><summary class="sectionhead">Bowl matchups &amp; results ('+state.games.length+')</summary><div id="bowlLiveResults">'+state.games.map(g=>'<div class="item"><b>'+safe(g.bowl)+'</b><div class="note">'+safe(g.away)+' vs '+safe(g.home)+' · '+safe(stamp(g.kickoff))+'</div><div>'+safe(g.winner?'Winner: '+g.winner :'Awaiting final result')+'</div></div>').join('')+'</div></details>'+
    (state.locked?'<details><summary class="sectionhead">Everyone’s locked picks</summary>'+state.members.map(m=>'<details class="item"><summary><b>'+safe(m.name)+'</b> · '+Number(m.correct||0)+' correct</summary>'+state.games.map(g=>'<div class="mini">'+safe(g.bowl)+': '+safe(m.picks?.[g.id]||'No pick')+(g.winner?(m.picks?.[g.id]===g.winner?' ✓':' ✕'):'')+'</div>').join('')+'</details>').join('')+'</details>':'');
    if(admin)adminPublished(box,admin);
   }else if(admin){
@@ -157,6 +157,19 @@ function adminPublished(box,admin){
   }catch(e){alert(e.message)}
  };
 }
+let bowlLeaderboardRefreshing=false;
+setInterval(async()=>{
+ if(bowlLeaderboardRefreshing||chosen!=='e1'||tab!=='events'||!document.getElementById('bowlLiveLeaderboard'))return;
+ bowlLeaderboardRefreshing=true;
+ try{
+  const state=await rpc('bpk_public',{p_season:season});
+  const el=document.getElementById('bowlLiveLeaderboard');
+  if(state&&el)el.innerHTML=leaderRows(state.members,state.games);
+  const results=document.getElementById('bowlLiveResults');
+  if(state&&results)results.innerHTML=state.games.map(g=>'<div class="item"><b>'+safe(g.bowl)+'</b><div class="note">'+safe(g.away)+' vs '+safe(g.home)+' · '+safe(stamp(g.kickoff))+'</div><div>'+safe(g.winner?'Winner: '+g.winner:'Awaiting final result')+'</div></div>').join('');
+ }catch(err){console.warn('Bowl leaderboard refresh failed',err)}
+ finally{bowlLeaderboardRefreshing=false}
+},60000);
 const previous=detail;
 detail=function(){if(chosen==='e1'&&tab==='events'){bowlDetail();return}return previous()};
 })();
