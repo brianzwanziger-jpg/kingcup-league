@@ -1,0 +1,147 @@
+/* KingCup Bowl Pick'em: ESPN schedule selection, private links, commissioner scoring. */
+(()=>{
+const season='2026',safe=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+let draft=[],links=[];try{links=JSON.parse(sessionStorage.getItem('kingcup_bowl_links')||'[]')}catch{}
+let phones={},lastSync=null;
+const stamp=s=>new Date(s).toLocaleString(),link=t=>location.origin+location.pathname.replace(/[^/]*$/,'')+'bowl-picks.html?token='+encodeURIComponent(t);
+const isAdmin=()=>!!(editing&&session);
+async function rpc(n,args={},admin=false){const r=await api('/rest/v1/rpc/'+n,{method:'POST',body:JSON.stringify(args)},admin);const j=await r.json().catch(()=>null);if(!r.ok)throw Error(j?.message||j?.error||'Request failed');return j}
+const gameSort=(a,b)=>Date.parse(a.kickoff)-Date.parse(b.kickoff);
+function dateInput(d){return new Date(d.getTime()-d.getTimezoneOffset()*60000).toISOString().slice(0,16)}
+async function espnGames(){
+ const intervals=[];let d=new Date('2026-12-12T12:00:00Z'),end=new Date('2027-01-26T00:00:00Z');
+ while(d<end){const from=new Date(d),to=new Date(d);to.setUTCDate(to.getUTCDate()+6);const f=from.toISOString().slice(0,10).replace(/-/g,''),t=to.toISOString().slice(0,10).replace(/-/g,'');intervals.push(f+'-'+t);d.setUTCDate(d.getUTCDate()+7)}
+ const batch=await Promise.allSettled(intervals.map(async dates=>{
+  const r=await fetch('https://site.api.espn.com/apis/site/v2/sports/football/college-football/scoreboard?groups=80&limit=250&seasontype=3&dates='+dates);
+  if(!r.ok)throw Error('ESPN '+dates+' returned '+r.status);
+  return (await r.json()).events||[];
+ }));
+ const ok=batch.filter(x=>x.status==='fulfilled'),errors=batch.filter(x=>x.status==='rejected').map(x=>x.reason?.message||'ESPN error');
+ if(!ok.length)throw Error('ESPN did not return a usable postseason schedule. Try again later or add games manually. '+errors.slice(0,2).join(' / '));
+ const unique=new Map();
+ for(const x of ok)for(const ev of x.value){
+  const c=ev.competitions?.[0],items=c?.competitors||[],away=items.find(t=>t.homeAway==='away'),home=items.find(t=>t.homeAway==='home');
+  const a=away?.team?.displayName||'',h=home?.team?.displayName||'',time=ev.date;
+  if(!ev.id||!a||!h||!time||/^(tbd|to be|winner|loser|team |seed |#\d+$)/i.test(a)||/^(tbd|to be|winner|loser|team |seed |#\d+$)/i.test(h))continue;
+  if(Date.parse(time)<Date.parse('2026-12-12T00:00:00Z')||Date.parse(time)>Date.parse('2027-01-26T00:00:00Z'))continue;
+  const bowl=(c.notes||[]).map(n=>n.headline).filter(Boolean)[0]||ev.shortName||ev.name||'College bowl game';
+  const winner=ev.status?.type?.completed?(items.find(t=>t.winner)?.team?.displayName||null):null;
+  unique.set(String(ev.id),{id:String(ev.id),bowl,away:a,home:h,kickoff:time,winner});
+ }
+ return {games:[...unique.values()].sort(gameSort),partial:errors.length>0,errors};
+}
+function draftList(host){
+ host.innerHTML='<p class="note">'+draft.length+' matchups selected. Verify the list includes every bowl you want, including any playoff games whose teams are known. Later playoff rounds without named teams cannot be picked yet.</p>'+
+ draft.map((g,i)=>'<div class="item row between" style="gap:9px"><span style="min-width:0;flex:1"><b>'+safe(g.bowl)+'</b><br><span class="note">'+safe(g.away)+' vs '+safe(g.home)+' · '+safe(stamp(g.kickoff))+'</span></span><button class="secondary" data-bowl-remove="'+i+'">Remove</button></div>').join('')+'<p class="note">Remove any games you do not want included before saving and publishing.</p>';
+ host.querySelectorAll('[data-bowl-remove]').forEach(b=>b.onclick=()=>{draft.splice(Number(b.dataset.bowlRemove),1);draftList(host)});
+}
+function leaderRows(members,games){
+ const done=games.filter(g=>g.winner).length;
+ return '<p class="note">'+done+' of '+games.length+' games finalized · 1 point for each correct winner</p>'+
+ members.slice().map(m=>({...m,correct:Number(m.correct)||0})).sort((a,b)=>b.correct-a.correct||a.name.localeCompare(b.name)).map((m,i)=>'<div class="item row between"><span><b>'+(i+1)+'. '+safe(m.name)+'</b><br><span class="note">'+(m.submitted?'Submitted':'Not submitted')+'</span></span><b class="score">'+m.correct+' correct</b></div>').join('');
+}
+async function bowlDetail(){
+ const container=$('eventDetail');if(!container)return;
+ container.innerHTML='<div class="card"><div class="row between"><h2>🏈 Bowl Pick’em</h2><button class="secondary" id="closeBowl">✕</button></div><p class="note">One private pick sheet for every bowl game. Pick all winners before the first kickoff; standings update as bowl winners are recorded.</p><div id="bowlContent">Loading Bowl Pick’em…</div></div>';
+ container.querySelector('#closeBowl').onclick=()=>{chosen=null;container.innerHTML=''};
+ const box=container.querySelector('#bowlContent');
+ try{
+  const state=await rpc('bpk_public',{p_season:season});
+  if(chosen!=='e1')return;
+  let admin=null;
+  if(isAdmin()){admin=await rpc('bpk_admin_status',{p_season:season},true);try{phones=await rpc('gd_phone_list',{},true)||{}}catch{}}
+  if(state){
+   box.innerHTML='<h3>2026–27 Bowl Picks</h3><p><b>'+state.games.length+' games</b> · Picks lock '+safe(stamp(state.deadline))+'</p><p class="note">'+(state.locked?'Picks are locked.':'Managers can still submit or update their picks.')+'</p><p><b>'+state.members.filter(m=>m.submitted).length+' of '+state.members.length+' submitted</b></p><h3>Current Bowl Standings</h3>'+leaderRows(state.members,state.games)+
+   '<details><summary class="sectionhead">Bowl matchups &amp; results ('+state.games.length+')</summary>'+state.games.map(g=>'<div class="item"><b>'+safe(g.bowl)+'</b><div class="note">'+safe(g.away)+' vs '+safe(g.home)+' · '+safe(stamp(g.kickoff))+'</div><div>'+safe(g.winner?'Winner: '+g.winner:'Awaiting final result')+'</div></div>').join('')+'</details>'+
+   (state.locked?'<details><summary class="sectionhead">Everyone’s locked picks</summary>'+state.members.map(m=>'<details class="item"><summary><b>'+safe(m.name)+'</b> · '+Number(m.correct||0)+' correct</summary>'+state.games.map(g=>'<div class="mini">'+safe(g.bowl)+': '+safe(m.picks?.[g.id]||'No pick')+(g.winner?(m.picks?.[g.id]===g.winner?' ✓':' ✕'):'')+'</div>').join('')+'</details>').join('')+'</details>':'');
+   if(admin)adminPublished(box,admin);
+  }else if(admin){
+   adminDraft(box,admin);
+  }else box.innerHTML='<p class="note">Bowl Pick’em is being prepared. The commissioner will post the complete bowl schedule and send each manager a private pick link once matchups are announced.</p>';
+ }catch(e){box.innerHTML='<p class="note">Could not load Bowl Pick’em: '+safe(e.message)+'</p>'}
+}
+function adminDraft(box,admin){
+ draft=(admin?.games||[]).map(x=>({...x}));
+ box.innerHTML='<h3>Commissioner setup — Bowl Pick’em</h3><p class="note">After Selection Sunday, import the full ESPN postseason slate. Check the matchups, choose the games to include, and set one deadline before the first bowl. You can edit the schedule until private links are created.</p><button class="secondary full" id="bowlImport">Load postseason games from ESPN</button><p id="bowlImportInfo" class="note"></p><div id="bowlDraft"></div>'+
+ '<details><summary class="sectionhead">Add a bowl game manually</summary><label>Bowl name</label><input id="bowlName" placeholder="Bowl name"><label>Away team</label><input id="bowlAway"><label>Home team</label><input id="bowlHome"><label>Kickoff (local)</label><input id="bowlKickoff" type="datetime-local"><button class="secondary full" id="bowlManual">Add matchup</button></details>'+
+ '<label>Deadline for EVERYONE (local time)</label><input type="datetime-local" id="bowlDeadline" value="'+(admin?.deadline?dateInput(new Date(admin.deadline)):'')+'"><button class="full" id="bowlSave">Save draft bowl schedule</button><button class="secondary full" id="bowlPublish">Create private manager links and publish</button><p class="note">Publish only after verifying the complete matchups and deadline. All submissions will use the same locked schedule.</p><p id="bowlAdminMessage" class="note"></p>';
+ const draftBox=box.querySelector('#bowlDraft');draftList(draftBox);
+ box.querySelector('#bowlImport').onclick=async()=>{
+  const btn=box.querySelector('#bowlImport'),info=box.querySelector('#bowlImportInfo');btn.disabled=true;info.textContent='Checking ESPN postseason dates…';
+  try{const incoming=await espnGames();if(!incoming.games.length)throw Error('No fully announced bowl matchups yet. Retry after Selection Sunday, or enter games manually.');
+   if(draft.length&&!confirm('Replace your unsent draft with ESPN’s current postseason matchups?'))return;
+   draft=incoming.games;draftList(draftBox);info.textContent='Found '+draft.length+' matchups'+(incoming.partial?' (ESPN returned a partial schedule; review carefully).':'. Review all games before publishing.');
+  }catch(e){info.textContent=e.message}finally{btn.disabled=false}
+ };
+ box.querySelector('#bowlManual').onclick=()=>{
+  const n=box.querySelector('#bowlName').value.trim(),a=box.querySelector('#bowlAway').value.trim(),h=box.querySelector('#bowlHome').value.trim(),v=box.querySelector('#bowlKickoff').value;
+  if(!n||!a||!h||a.toLowerCase()===h.toLowerCase()||!v||new Date(v)<=new Date())return alert('Enter a valid bowl name, two teams and future kickoff.');
+  draft.push({id:'manual-'+Date.now(),bowl:n,away:a,home:h,kickoff:new Date(v).toISOString()});draft.sort(gameSort);draftList(draftBox);box.querySelector('#bowlName').value='';box.querySelector('#bowlAway').value='';box.querySelector('#bowlHome').value='';
+ };
+ async function saveDraft(){const deadline=box.querySelector('#bowlDeadline').value,msg=box.querySelector('#bowlAdminMessage');if(!draft.length||!deadline||new Date(deadline)<=new Date())throw Error('Choose games and a future deadline.');if(draft.some(g=>new Date(g.kickoff)<=new Date(deadline)))throw Error('Deadline must be before the earliest kickoff.');await rpc('bpk_save_schedule',{p_season:season,p_games:draft.map(({id,bowl,away,home,kickoff})=>({id,bowl,away,home,kickoff})),p_deadline:new Date(deadline).toISOString()},true);msg.textContent='✓ Draft saved. No invitations have been sent.'}
+ box.querySelector('#bowlSave').onclick=async()=>{try{await saveDraft()}catch(e){box.querySelector('#bowlAdminMessage').textContent=e.message}};
+ box.querySelector('#bowlPublish').onclick=async()=>{
+  const msg=box.querySelector('#bowlAdminMessage'),btn=box.querySelector('#bowlPublish');btn.disabled=true;
+  try{
+   await saveDraft();
+   if(!confirm('Publish '+draft.length+' bowls for '+data.members.length+' managers? After publishing, teams, games and deadline cannot be changed without an administrative migration. Generate private links now?'))return;
+   const created=await rpc('bpk_create_links',{p_season:season,p_members:data.members.map(m=>({id:m.id,name:m.name}))},true);
+   links=created.map(x=>({id:x.id,name:x.name,url:link(x.token)}));sessionStorage.setItem('kingcup_bowl_links',JSON.stringify(links));
+   await bowlDetail();toast('Private bowl links created — text each manager');
+  }catch(e){msg.textContent=e.message}finally{btn.disabled=false}
+ };
+}
+function adminPublished(box,admin){
+ const div=document.createElement('div');div.className='card';div.innerHTML='<h3>Commissioner — Bowl Pick’em</h3><p class="note">You can view submitted picks immediately; other managers see them only after the deadline. Scores count one point per correctly recorded winner.</p><div id="bowlStatus"></div><div id="bowlLinks"></div><details><summary class="sectionhead">Score completed bowls</summary><button class="secondary full" id="bowlSync">Check ESPN for final scores</button><p class="note">You can also choose a winner manually if ESPN is missing a result.</p><div id="bowlResults"></div><button class="full" id="bowlSaveResults">Save selected winners</button><p id="bowlResultMsg" class="note"></p></details><button class="secondary full" id="bowlFinalize">Finalize Bowl Pick’em places for KingCup</button><p class="note">Only use after every bowl is final. This automatically awards overall KingCup placing points through the existing scoring table.</p>';
+ box.appendChild(div);
+ const status=div.querySelector('#bowlStatus');
+ status.innerHTML='<h3>Manager pick tracker</h3>'+admin.members.map(m=>'<details class="item"><summary><b>'+safe(m.name)+'</b> — '+(m.submitted?'Submitted '+stamp(m.submitted_at):'Not submitted')+'</summary>'+(m.submitted?admin.games.map(g=>'<div class="mini">'+safe(g.bowl)+': '+safe(m.picks?.[g.id]||'No pick')+'</div>').join(''):'No picks yet')+'</details>').join('')+'<button class="secondary full" id="bowlRefresh">Refresh manager submissions</button>';
+ status.querySelector('#bowlRefresh').onclick=bowlDetail;
+ const linked=div.querySelector('#bowlLinks');
+ function showLinks(){
+  linked.innerHTML='<h3>Manager invitation links</h3><p class="note">One unique link per manager for every bowl. Existing links remain valid unless individually regenerated.</p>'+
+  (links.length?links.map((l,i)=>'<div class="item"><b>'+safe(l.name)+'</b> '+(phones[l.id]?'('+safe(phones[l.id])+')':'(no saved phone)')+'<br><button class="secondary" data-bowl-text="'+i+'">Text link</button> <button class="secondary" data-bowl-copy="'+i+'">Copy link</button></div>').join(''):'<p class="note">Original links are available only on the device that created them. Use Generate replacement link below for individual managers if needed.</p>')+
+  '<details><summary class="sectionhead">Generate replacement links</summary>'+admin.members.map(m=>'<div class="item row between"><b>'+safe(m.name)+'</b><button class="secondary" data-bowl-resend="'+safe(m.id)+'">Generate link</button></div>').join('')+'</details>';
+  linked.querySelectorAll('[data-bowl-text]').forEach(b=>b.onclick=()=>{const l=links[Number(b.dataset.bowlText)],phone=String(phones[l.id]||'').replace(/[^0-9+]/g,'');if(!phone)return toast('Save a manager phone number in GameDay first.');location.href='sms:'+phone+'&body='+encodeURIComponent('🏈 KingCup Bowl Pick’em — '+l.name+'\nPick every bowl winner before '+stamp(admin.deadline)+':\n'+l.url)});
+  linked.querySelectorAll('[data-bowl-copy]').forEach(b=>b.onclick=()=>navigator.clipboard.writeText(links[Number(b.dataset.bowlCopy)].url).then(()=>toast('Link copied')).catch(()=>toast('Unable to copy')));
+  linked.querySelectorAll('[data-bowl-resend]').forEach(b=>b.onclick=async()=>{
+   if(!confirm('Generate a new private link for this manager? The old link will stop working; their existing picks will remain.'))return;
+   try{const v=await rpc('bpk_resend',{p_member_id:b.dataset.bowlResend,p_season:season},true);const m=admin.members.find(x=>x.id===v.id),l={id:v.id,name:m?.name||v.id,url:link(v.token)};links=links.filter(x=>x.id!==l.id).concat(l);sessionStorage.setItem('kingcup_bowl_links',JSON.stringify(links));showLinks();toast('Replacement link created')}
+   catch(e){alert(e.message)}
+  });
+ }
+ showLinks();
+ const results=div.querySelector('#bowlResults'),current={};
+ function resultFields(){
+  results.innerHTML=admin.games.map(g=>'<div class="item"><b>'+safe(g.bowl)+'</b><div class="note">'+safe(g.away)+' vs '+safe(g.home)+'</div><select data-bowl-result="'+safe(g.id)+'"><option value="">Not final</option>'+[g.away,g.home].map(t=>'<option value="'+safe(t)+'" '+((current[g.id]??g.winner)===t?'selected':'')+'>'+safe(t)+'</option>').join('')+'</select></div>').join('');
+  results.querySelectorAll('select').forEach(el=>el.onchange=()=>{current[el.dataset.bowlResult]=el.value});
+ }resultFields();
+ div.querySelector('#bowlSync').onclick=async()=>{
+  const btn=div.querySelector('#bowlSync'),msg=div.querySelector('#bowlResultMsg');btn.disabled=true;msg.textContent='Checking final results on ESPN…';
+  try{
+   const found=await espnGames();let changed=0;
+   for(const game of found.games){if(!game.winner)continue;const currentGame=admin.games.find(x=>x.id===game.id);if(currentGame&&[currentGame.away,currentGame.home].includes(game.winner)){current[game.id]=game.winner;changed++}}
+   resultFields();msg.textContent='Found '+changed+' final scores on ESPN. Review the winners, then tap Save selected winners.';
+  }catch(e){msg.textContent=e.message}finally{btn.disabled=false}
+ };
+ div.querySelector('#bowlSaveResults').onclick=async()=>{
+  const btn=div.querySelector('#bowlSaveResults'),msg=div.querySelector('#bowlResultMsg'),vals=[...results.querySelectorAll('select')].map(el=>({id:el.dataset.bowlResult,winner:el.value})).filter(x=>x.winner);
+  btn.disabled=true;
+  try{const j=await rpc('bpk_record_results',{p_season:season,p_results:vals},true);msg.textContent='Saved '+j.updated+' final winners.';await bowlDetail();toast('Bowl standings recalculated')}
+  catch(e){msg.textContent=e.message}finally{btn.disabled=false}
+ };
+ div.querySelector('#bowlFinalize').onclick=async()=>{
+  try{
+   const fresh=await rpc('bpk_admin_status',{p_season:season},true);
+   if(fresh.games.some(g=>!g.winner))throw Error('Some bowl games are not final yet.');
+   const ranking=fresh.members.map(m=>({id:m.id,name:m.name,score:fresh.games.filter(g=>m.picks?.[g.id]===g.winner).length})).sort((a,b)=>b.score-a.score||a.name.localeCompare(b.name));
+   const e=data.events.find(x=>x.id==='e1');if(!e)throw Error('Bowl event is missing.');
+   if(!confirm('Finalize all '+ranking.length+' managers in Bowl Pick’em and update overall KingCup placing points? Existing Bowl placements will be replaced.'))return;
+   const positions={};ranking.forEach((m,i)=>{positions[m.id]={place:ranking.findIndex(x=>x.score===m.score)+1}});
+   e.results=positions;e.status='Final';await save();toast('Bowl placements saved to KingCup standings');
+  }catch(e){alert(e.message)}
+ };
+}
+const previous=detail;
+detail=function(){if(chosen==='e1'&&tab==='events'){bowlDetail();return}return previous()};
+})();
