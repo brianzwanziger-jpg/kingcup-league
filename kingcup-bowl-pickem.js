@@ -9,26 +9,41 @@ async function rpc(n,args={},admin=false){const r=await api('/rest/v1/rpc/'+n,{m
 const gameSort=(a,b)=>Date.parse(a.kickoff)-Date.parse(b.kickoff);
 function dateInput(d){return new Date(d.getTime()-d.getTimezoneOffset()*60000).toISOString().slice(0,16)}
 async function espnGames(){
- const intervals=[];let d=new Date('2026-12-12T12:00:00Z'),end=new Date('2027-01-26T00:00:00Z');
- while(d<end){const from=new Date(d),to=new Date(d);to.setUTCDate(to.getUTCDate()+6);const f=from.toISOString().slice(0,10).replace(/-/g,''),t=to.toISOString().slice(0,10).replace(/-/g,'');intervals.push(f+'-'+t);d.setUTCDate(d.getUTCDate()+7)}
- const batch=await Promise.allSettled(intervals.map(async dates=>{
-  const r=await fetch('https://site.api.espn.com/apis/site/v2/sports/football/college-football/scoreboard?groups=80&limit=250&seasontype=3&dates='+dates);
-  if(!r.ok)throw Error('ESPN '+dates+' returned '+r.status);
-  return (await r.json()).events||[];
- }));
- const ok=batch.filter(x=>x.status==='fulfilled'),errors=batch.filter(x=>x.status==='rejected').map(x=>x.reason?.message||'ESPN error');
- if(!ok.length)throw Error('ESPN did not return a usable postseason schedule. Try again later or add games manually. '+errors.slice(0,2).join(' / '));
- const unique=new Map();
- for(const x of ok)for(const ev of x.value){
-  const c=ev.competitions?.[0],items=c?.competitors||[],away=items.find(t=>t.homeAway==='away'),home=items.find(t=>t.homeAway==='home');
-  const a=away?.team?.displayName||'',h=home?.team?.displayName||'',time=ev.date;
-  if(!ev.id||!a||!h||!time||/^(tbd|to be|winner|loser|team |seed |#\d+$)/i.test(a)||/^(tbd|to be|winner|loser|team |seed |#\d+$)/i.test(h))continue;
-  if(Date.parse(time)<Date.parse('2026-12-12T00:00:00Z')||Date.parse(time)>Date.parse('2027-01-26T00:00:00Z'))continue;
-  const bowl=(c.notes||[]).map(n=>n.headline).filter(Boolean)[0]||ev.shortName||ev.name||'College bowl game';
-  const winner=ev.status?.type?.completed?(items.find(t=>t.winner)?.team?.displayName||null):null;
-  unique.set(String(ev.id),{id:String(ev.id),bowl,away:a,home:h,kickoff:time,winner});
+ const base='https://site.api.espn.com/apis/site/v2/sports/football/college-football/scoreboard?groups=80&limit=300&seasontype=3';
+ async function request(q){
+  const res=await fetch(base+'&'+q);
+  if(!res.ok)throw Error('ESPN HTTP '+res.status);
+  const v=await res.json();return v.events||[];
  }
- return {games:[...unique.values()].sort(gameSort),partial:errors.length>0,errors};
+ const sources=[],errors=[];
+ async function gather(qs){
+  const settled=await Promise.allSettled(qs.map(request));
+  settled.forEach((item,i)=>{if(item.status==='fulfilled')sources.push(...item.value);else errors.push(qs[i]+': '+(item.reason?.message||'failed'))});
+ }
+ // ESPN has intermittently rejected multi-day date ranges. Try the season and
+ // postseason weeks first, then individual game dates as the reliable fallback.
+ await gather(['dates=2026']);
+ if(sources.length<15){
+  await gather(Array.from({length:7},(_,i)=>'dates=2026&week='+(i+1)));
+ }
+ if(sources.length<15){
+  const days=[];let d=new Date('2026-12-12T12:00:00Z');
+  while(d<Date.parse('2027-01-26T00:00:00Z')){days.push('dates='+d.toISOString().slice(0,10).replace(/-/g,''));d.setUTCDate(d.getUTCDate()+1)}
+  // Limit simultaneous queries so iPhones and ESPN are not flooded.
+  for(let i=0;i<days.length;i+=6)await gather(days.slice(i,i+6));
+ }
+ if(!sources.length)throw Error('ESPN did not return a usable postseason schedule. Try again later or enter games manually. '+errors.slice(0,2).join(' / '));
+ const unique=new Map();
+ for(const ev of sources){
+  const c=ev.competitions?.[0],items=c?.competitors||[],away=items.find(t=>t.homeAway==='away'),home=items.find(t=>t.homeAway==='home');
+  const first=away?.team?.displayName||'',second=home?.team?.displayName||'',time=ev.date;
+  if(!ev.id||!first||!second||!time||/^(tbd|to be|winner|loser|team |seed |#\d+$)/i.test(first)||/^(tbd|to be|winner|loser|team |seed |#\d+$)/i.test(second))continue;
+  if(Date.parse(time)<Date.parse('2026-12-12T00:00:00Z')||Date.parse(time)>Date.parse('2027-01-26T00:00:00Z'))continue;
+  const bowl=(c?.notes||[]).map(n=>n.headline).filter(Boolean)[0]||ev.shortName||ev.name||'College bowl game';
+  const winner=ev.status?.type?.completed?(items.find(t=>t.winner)?.team?.displayName||null):null;
+  unique.set(String(ev.id),{id:String(ev.id),bowl,away:first,home:second,kickoff:time,winner});
+ }
+ return {games:[...unique.values()].sort(gameSort),partial:errors.length>0&&unique.size<35,errors};
 }
 function draftList(host){
  host.innerHTML='<p class="note">'+draft.length+' matchups selected. Verify the list includes every bowl you want, including any playoff games whose teams are known. Later playoff rounds without named teams cannot be picked yet.</p>'+
