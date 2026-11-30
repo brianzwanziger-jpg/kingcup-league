@@ -44,7 +44,7 @@ async function loadPicks(){
   const picks=v.picks||[];
   const heading=document.getElementById('kcManagerPicksSummary');if(heading)heading.textContent='🏈 '+v.name+' — My GameDay Picks';
   root.innerHTML=
-   (picks.length?'<p class="note">Choose your winners, then save both picks together. You can change either pick until its own kickoff.</p>'+
+   (picks.length?'<p class="note">Choose your winners, then save your picks together. Each matchup can be changed until its own kickoff.</p>'+
    picks.map(p=>'<div class="item"><b>Week '+safe(p.week)+' — Pick '+safe(p.pick_no)+'</b>'+
    '<p class="note">'+safe(p.away)+' vs '+safe(p.home)+' · '+(p.submitted?'✓ Submitted':'Not submitted')+
    ' · Kickoff '+safe(new Date(p.kickoff).toLocaleString())+'</p>'+
