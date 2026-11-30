@@ -161,7 +161,7 @@ function privatePanel(){
  const mostRecent=Math.max(0,...weeks.map(w=>Number(w.week)));
  const recentPicks=weeks.filter(w=>Number(w.week)===mostRecent).map(w=>Number(w.pick_no||1));
  const nextPick=[1,2,3,4].find(n=>!recentPicks.includes(n));
- const continueLastWeek=mostRecent>0&&recentPicks.length>0&&nextPick!==undefined&&recentPicks.some(n=>n>2);
+ const continueLastWeek=mostRecent>0&&recentPicks.length>0&&nextPick!==undefined&&weeks.some(w=>Number(w.week)===mostRecent&&Date.parse(w.kickoff)>Date.now());
  root.querySelector('#privWeek').value=continueLastWeek?mostRecent:Math.max(1,mostRecent+1);
  root.querySelector('#privPickNo').value=continueLastWeek?String(nextPick):'1';
  root.querySelector('#privWeek').addEventListener('change',()=>{
