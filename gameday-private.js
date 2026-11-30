@@ -81,9 +81,9 @@ function privatePanel(){
  '<p class="note" role="status" data-override-status="'+safe(w.week)+'-'+safe(pickNo)+'"></p></details>':'')+'</div>';
  }).join('')+'</details>'+ 
  (editing&&session?'<div class="item"><h3>🏈 Create GameDay Matchup</h3>'+
- '<p class="note">Choose Pick 1 or Pick 2, select a matchup, then create it. Notifications are sent automatically.</p>'+
+ '<p class="note">Choose Pick 1, 2, 3, or 4 for the final week. Select each matchup and create it; notifications are sent automatically.</p>'+
  '<label for="privWeek">Week</label><input id="privWeek" type="number" min="1" step="1" inputmode="numeric">'+
- '<label for="privPickNo">Pick number</label><select id="privPickNo"><option value="1">Pick 1</option><option value="2">Pick 2</option></select>'+
+ '<label for="privPickNo">Pick number</label><select id="privPickNo"><option value="1">Pick 1</option><option value="2">Pick 2</option><option value="3">Pick 3</option><option value="4">Pick 4</option></select>'+
  '<label for="espnDate">Game date</label><input id="espnDate" type="date">'+
  '<button type="button" id="espnFind" class="secondary full">Find matchup on ESPN</button><div id="espnStatus"></div>'+
  '<p class="note">Or enter the two teams and kickoff manually below.</p>'+
@@ -159,10 +159,16 @@ function privatePanel(){
   }catch(err){toast(err.message)}finally{b.disabled=false}
  });
  const mostRecent=Math.max(0,...weeks.map(w=>Number(w.week)));
- const hasPick1=weeks.some(w=>Number(w.week)===mostRecent&&Number(w.pick_no||1)===1);
- const hasPick2=weeks.some(w=>Number(w.week)===mostRecent&&Number(w.pick_no||1)===2);
- root.querySelector('#privWeek').value=hasPick1&&!hasPick2?mostRecent:Math.max(1,mostRecent+1);
- root.querySelector('#privPickNo').value=hasPick1&&!hasPick2?'2':'1';
+ const recentPicks=weeks.filter(w=>Number(w.week)===mostRecent).map(w=>Number(w.pick_no||1));
+ const nextPick=[1,2,3,4].find(n=>!recentPicks.includes(n));
+ const continueLastWeek=mostRecent>0&&recentPicks.length>0&&nextPick!==undefined&&recentPicks.some(n=>n>2);
+ root.querySelector('#privWeek').value=continueLastWeek?mostRecent:Math.max(1,mostRecent+1);
+ root.querySelector('#privPickNo').value=continueLastWeek?String(nextPick):'1';
+ root.querySelector('#privWeek').addEventListener('change',()=>{
+  const selectedWeek=Number(root.querySelector('#privWeek').value);
+  const used=weeks.filter(w=>Number(w.week)===selectedWeek).map(w=>Number(w.pick_no||1));
+  root.querySelector('#privPickNo').value=String([1,2,3,4].find(n=>!used.includes(n))||1);
+ });
  root.querySelector('#espnDate').value=new Date().toISOString().slice(0,10);
  root.querySelector('#espnFind').onclick=()=>espnLookup(root);
  linkButtons(root.querySelector('#privResult'));
@@ -171,7 +177,7 @@ function privatePanel(){
  const week=Number(root.querySelector('#privWeek').value),pickNo=Number(root.querySelector('#privPickNo').value);
  const away=root.querySelector('#privAway').value.trim(),home=root.querySelector('#privHome').value.trim(),raw=root.querySelector('#privKickoff').value;
  const kickoff=new Date(raw);
- if(!Number.isInteger(week)||week<1||![1,2].includes(pickNo)||!away||!home||away.toLowerCase()===home.toLowerCase()||!raw||!Number.isFinite(kickoff.getTime())||kickoff.getTime()<=Date.now())return toast('Enter a valid week, pick number, teams and future kickoff.');
+ if(!Number.isInteger(week)||week<1||![1,2,3,4].includes(pickNo)||!away||!home||away.toLowerCase()===home.toLowerCase()||!raw||!Number.isFinite(kickoff.getTime())||kickoff.getTime()<=Date.now())return toast('Enter a valid week, pick number, teams and future kickoff.');
  if(weeks.some(w=>Number(w.week)===week&&Number(w.pick_no||1)===pickNo))return toast('Week '+week+' Pick '+pickNo+' already exists. Nothing changed.');
  const btn=root.querySelector('#privCreate');btn.disabled=true;
  try{
@@ -182,7 +188,10 @@ function privatePanel(){
   linkButtons(root.querySelector('#privResult'));
   weeks=await rpc('gd_public_weeks');window.kcGameDayLatestWeeks=weeks;
   adminWeeks=await rpc('gd_admin_status',{},true);
-  root.querySelector('#privPickNo').value=pickNo===1?'2':'1';
+  const taken=weeks.filter(w=>Number(w.week)===week).map(w=>Number(w.pick_no||1));
+  root.querySelector('#privWeek').value=week;
+  root.querySelector('#privPickNo').value=String([1,2,3,4].find(n=>!taken.includes(n))||1);
+  root.querySelector('#privAway').value='';root.querySelector('#privHome').value='';root.querySelector('#privKickoff').value='';
  }catch(err){toast('Could not create pick: '+err.message)}
  finally{btn.disabled=false}
  }
