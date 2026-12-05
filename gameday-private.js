@@ -70,7 +70,7 @@ function privatePanel(){
  (locked?'<div style="display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:7px 12px;margin:12px 0"><div style="font-weight:700;border-bottom:1px solid #41634d;padding-bottom:6px">Manager</div><div style="font-weight:700;border-bottom:1px solid #41634d;padding-bottom:6px">Pick</div>'+data.members.map(m=>'<div style="min-width:0;overflow-wrap:anywhere">'+safe(m.name)+'</div><div style="min-width:0;overflow-wrap:anywhere">'+safe(w.picks?.[m.id]||'No pick')+(locked&&official?.winner&&w.picks?.[m.id]?(w.picks[m.id]===official.winner?' ✓':' ✕'):'')+'</div>').join('')+'</div>':'<p class="note">Other managers cannot see selections yet.</p>')+
  (editing&&session&&locked&&status?'<details style="margin:8px 0"><summary style="cursor:pointer">Backup: Text everyone’s picks</summary><button class="secondary full" data-text-all-picks="'+safe(w.week)+'" data-text-all-pick="'+safe(pickNo)+'">Text all picks — Week '+safe(w.week)+'</button></details>':'')+
  (editing&&session&&!locked&&status?'<button class="danger" data-cancel-gd-week="'+safe(w.week)+'" data-cancel-gd-pick="'+safe(pickNo)+'" style="margin:12px 0;width:100%">Cancel this matchup &amp; invalidate links</button>':'')+
- (editing&&status?'<details><summary><b>Commissioner pick tracker — Week '+safe(w.week)+' Pick '+pickNo+'</b></summary>'+status.members.map(m=>'<div class="mini">'+safe(m.name)+': '+(m.submitted?'Submitted':'Not submitted')+(m.submitted?' — '+safe(m.pick):'')+(w.week===currentWeek?' <button class="secondary" data-resend-week="'+safe(w.week)+'" data-resend-pick="'+safe(pickNo)+'" data-resend-member="'+safe(m.id)+'">Resend link</button>':'')+'</div>').join('')+'</details>'+
+ (editing&&status?'<details><summary><b>Commissioner pick tracker — Week '+safe(w.week)+' Pick '+pickNo+'</b></summary>'+status.members.map(m=>'<div class="mini" style="padding:5px 0;overflow-wrap:anywhere">'+safe(m.name)+': '+(m.submitted?'Submitted':'Not submitted')+(m.submitted?' — '+safe(m.pick):'')+'</div>').join('')+'</details>'+
  '<details class="item" style="margin-top:10px"><summary style="cursor:pointer;font-weight:700">✏️ Commissioner: Enter or change a manager’s pick</summary>'+
  '<p class="note">Authorized commissioner correction. Works before or after kickoff; all changes are recorded.</p>'+
  '<label>Manager</label><select data-override-manager="'+safe(w.week)+'-'+safe(pickNo)+'"><option value="">Choose manager</option>'+
@@ -147,16 +147,6 @@ function privatePanel(){
    await refreshPrivate(true);
    toast('Week '+week+' Pick '+pickNo+' canceled. Create the replacement and send new links.');
   }catch(err){toast('Cancel failed: '+err.message);b.disabled=false}
- });
- root.querySelectorAll('[data-resend-week]').forEach(b=>b.onclick=async()=>{
-  const week=Number(b.dataset.resendWeek),pickNo=Number(b.dataset.resendPick||1),id=b.dataset.resendMember;
-  if(!phones[id])return toast('Save this manager’s phone number first');
-  if(!confirm('Resend this week’s link? Their previous link will stop working, but their saved pick will remain.'))return;
-  b.disabled=true;
-  try{const l=await rpc('gd_resend_pick',{p_week:week,p_pick_no:pickNo,p_member_id:id},true);
-   await window.kcGameDayPublish?.([{id:l.id,token:l.token,week,pick_no:pickNo}]);
-   smsLink({id:l.id,name:l.name,week:l.week,away:l.away,home:l.home,url:location.origin+location.pathname+'?gd_token='+encodeURIComponent(l.token)});
-  }catch(err){toast(err.message)}finally{b.disabled=false}
  });
  const mostRecent=Math.max(0,...weeks.map(w=>Number(w.week)));
  const recentPicks=weeks.filter(w=>Number(w.week)===mostRecent).map(w=>Number(w.pick_no||1));
