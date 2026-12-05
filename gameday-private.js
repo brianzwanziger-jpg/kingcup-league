@@ -59,7 +59,7 @@ function privatePanel(){
  const latestWeek=Math.max(0,...weeks.map(w=>Number(w.week)));
  const latestGames=weeks.filter(w=>Number(w.week)===latestWeek);
  const allCurrentGamesLocked=latestGames.length>0&&latestGames.every(w=>now>=Date.parse(w.kickoff));
- root.innerHTML='<details class="kc-private-results"'+(allCurrentGamesLocked?'':' open')+'><summary style="cursor:pointer;font-size:1.25em;font-weight:750">🏈 GameDay picks & results</summary><p class="note">Each matchup reveals everyone’s picks at its own kickoff. Games that start later stay private and editable until they begin.</p>'+
+ root.innerHTML=(editing&&session?'<details class="item" id="kcOverridePanel" style="margin-bottom:14px"><summary style="cursor:pointer;font-weight:750">✏️ Commissioner: Enter or change a manager’s pick</summary><p class="note">Choose a matchup, manager and team. Changes after kickoff are recorded.</p><label for="kcOverrideMatch">Pick</label><select id="kcOverrideMatch"></select><label for="kcOverrideManager">Manager</label><select id="kcOverrideManager"></select><label for="kcOverrideTeam">Team</label><select id="kcOverrideTeam"></select><button type="button" class="secondary full" id="kcOverrideSave" style="margin-top:10px">Save manager’s pick</button><p class="note" role="status" id="kcOverrideStatus"></p></details>':'')+'<details class="kc-private-results"'+(allCurrentGamesLocked?'':' open')+'><summary style="cursor:pointer;font-size:1.25em;font-weight:750">🏈 GameDay picks & results</summary><p class="note">Each matchup reveals everyone’s picks at its own kickoff. Games that start later stay private and editable until they begin.</p>'+
  weeks.slice().sort((a,b)=>Date.parse(a.kickoff)-Date.parse(b.kickoff)||Number(a.pick_no||1)-Number(b.pick_no||1)).map(w=>{
  const locked=now>=Date.parse(w.kickoff),status=adminWeeks.find(a=>a.week===w.week&&Number(a.pick_no||1)===Number(w.pick_no||1)),pickNo=Number(w.pick_no||1);
  const official=(data.events.find(e=>e.id==='e5')?.gameday?.games||[]).find(g=>Number(g.week)===Number(w.week)&&Number(g.pick_no||1)===pickNo);
@@ -70,15 +70,7 @@ function privatePanel(){
  (locked?'<div style="display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:7px 12px;margin:12px 0"><div style="font-weight:700;border-bottom:1px solid #41634d;padding-bottom:6px">Manager</div><div style="font-weight:700;border-bottom:1px solid #41634d;padding-bottom:6px">Pick</div>'+data.members.map(m=>'<div style="min-width:0;overflow-wrap:anywhere">'+safe(m.name)+'</div><div style="min-width:0;overflow-wrap:anywhere">'+safe(w.picks?.[m.id]||'No pick')+(locked&&official?.winner&&w.picks?.[m.id]?(w.picks[m.id]===official.winner?' ✓':' ✕'):'')+'</div>').join('')+'</div>':'<p class="note">Other managers cannot see selections yet.</p>')+
  (editing&&session&&locked&&status?'<details style="margin:8px 0"><summary style="cursor:pointer">Backup: Text everyone’s picks</summary><button class="secondary full" data-text-all-picks="'+safe(w.week)+'" data-text-all-pick="'+safe(pickNo)+'">Text all picks — Week '+safe(w.week)+'</button></details>':'')+
  (editing&&session&&!locked&&status?'<button class="danger" data-cancel-gd-week="'+safe(w.week)+'" data-cancel-gd-pick="'+safe(pickNo)+'" style="margin:12px 0;width:100%">Cancel this matchup &amp; invalidate links</button>':'')+
- (editing&&status?'<details><summary><b>Commissioner pick tracker — Week '+safe(w.week)+' Pick '+pickNo+'</b></summary>'+status.members.map(m=>'<div class="mini" style="padding:5px 0;overflow-wrap:anywhere">'+safe(m.name)+': '+(m.submitted?'Submitted':'Not submitted')+(m.submitted?' — '+safe(m.pick):'')+'</div>').join('')+'</details>'+
- '<details class="item" style="margin-top:10px"><summary style="cursor:pointer;font-weight:700">✏️ Commissioner: Enter or change a manager’s pick</summary>'+
- '<p class="note">Authorized commissioner correction. Works before or after kickoff; all changes are recorded.</p>'+
- '<label>Manager</label><select data-override-manager="'+safe(w.week)+'-'+safe(pickNo)+'"><option value="">Choose manager</option>'+
- status.members.map(m=>'<option value="'+safe(m.id)+'">'+safe(m.name)+(m.pick?' — '+safe(m.pick):' — No pick')+'</option>').join('')+'</select>'+
- '<label>Winning team selected by manager</label><select data-override-team="'+safe(w.week)+'-'+safe(pickNo)+'"><option value="">Choose their pick</option>'+
- '<option value="'+safe(w.away)+'">'+safe(w.away)+'</option><option value="'+safe(w.home)+'">'+safe(w.home)+'</option></select>'+
- '<button type="button" class="secondary full" data-override-save="'+safe(w.week)+'-'+safe(pickNo)+'" data-week="'+safe(w.week)+'" data-pick="'+safe(pickNo)+'" style="margin-top:10px">Save manager’s pick</button>'+
- '<p class="note" role="status" data-override-status="'+safe(w.week)+'-'+safe(pickNo)+'"></p></details>':'')+'</div>';
+ (editing&&status?'<details><summary><b>Commissioner pick tracker — Week '+safe(w.week)+' Pick '+pickNo+'</b></summary>'+status.members.map(m=>'<div class="mini" style="padding:5px 0;overflow-wrap:anywhere">'+safe(m.name)+': '+(m.submitted?'Submitted':'Not submitted')+(m.submitted?' — '+safe(m.pick):'')+'</div>').join('')+'</details>':'')+'</div>';
  }).join('')+'</details>'+ 
  (editing&&session?'<div class="item"><h3>🏈 Create GameDay Matchup</h3>'+
  '<p class="note">Choose Pick 1, 2, 3, or 4 for the final week. Select each matchup and create it; notifications are sent automatically.</p>'+
@@ -110,28 +102,43 @@ function privatePanel(){
   }).join('\n\n');
   location.href='sms://open?addresses='+recipients.join(',')+';?&body='+encodeURIComponent(message);
  });
- root.querySelectorAll('[data-override-save]').forEach(button=>button.onclick=async()=>{
-  const key=button.dataset.overrideSave,week=Number(button.dataset.week),pickNo=Number(button.dataset.pick);
-  const manager=root.querySelector('[data-override-manager="'+key+'"]')?.value;
-  const pick=root.querySelector('[data-override-team="'+key+'"]')?.value;
-  const label=root.querySelector('[data-override-status="'+key+'"]');
-  const match=weeks.find(w=>Number(w.week)===week&&Number(w.pick_no||1)===pickNo);
-  const existing=adminWeeks.find(w=>Number(w.week)===week&&Number(w.pick_no||1)===pickNo)?.members.find(m=>m.id===manager);
-  if(!manager||!pick){if(label)label.textContent='Choose a manager and a team first.';return;}
-  if(existing?.pick===pick){if(label)label.textContent='That manager already has this pick saved.';return;}
-  const after=match&&Date.now()>=Date.parse(match.kickoff);
-  const managerName=existing?.name||'this manager';
-  if(!confirm('Record '+managerName+' picking '+pick+' for Week '+week+' Pick '+pickNo+'?'+
-     (after?'\\n\\nThe game has already started. This is a late commissioner override and will be recorded.':'')))return;
-  button.disabled=true;if(label)label.textContent='Saving correction…';
-  try{
-   const result=await rpc('gd_commissioner_set_pick',{p_week:week,p_pick_no:pickNo,p_member_id:manager,p_pick:pick},true);
-   if(label)label.textContent='✓ Saved'+(result.late?' after kickoff':'')+'.';
-   if(result.official_synced)await loadCloud();
-   await refreshPrivate(true);
-   toast('Commissioner pick saved for '+managerName);
-  }catch(err){if(label)label.textContent='Not saved: '+err.message;button.disabled=false;}
- });
+  const matchSelect=root.querySelector('#kcOverrideMatch'),managerSelect=root.querySelector('#kcOverrideManager'),teamSelect=root.querySelector('#kcOverrideTeam'),button=root.querySelector('#kcOverrideSave'),label=root.querySelector('#kcOverrideStatus');
+  const matchKey=w=>Number(w.week)+'-'+Number(w.pick_no||1);
+  const getMatch=()=>weeks.find(w=>matchKey(w)===matchSelect.value);
+  const getStatus=w=>w&&adminWeeks.find(s=>matchKey(s)===matchKey(w));
+  function updateOverrideChoices(){
+   const w=getMatch(),status=getStatus(w);
+   managerSelect.innerHTML='<option value="">Choose manager</option>'+((status?.members||[]).map(m=>'<option value="'+safe(m.id)+'">'+safe(m.name)+(m.pick?' — '+safe(m.pick):' — No pick')+'</option>').join(''));
+   teamSelect.innerHTML='<option value="">Choose team</option>'+(w?[w.away,w.home].map(team=>'<option value="'+safe(team)+'">'+safe(team)+'</option>').join(''):'');
+   button.disabled=!status;label.textContent='';
+  }
+  function updateOverrideMatches(){
+   const previous=matchSelect.value;
+   const games=weeks.filter(w=>getStatus(w)).sort((a,b)=>Number(b.week)-Number(a.week)||Number(a.pick_no||1)-Number(b.pick_no||1));
+   matchSelect.innerHTML='<option value="">Choose pick</option>'+games.map(w=>'<option value="'+safe(matchKey(w))+'">Week '+safe(w.week)+' — Pick '+safe(w.pick_no||1)+': '+safe(w.away)+' vs '+safe(w.home)+'</option>').join('');
+   if(games.some(w=>matchKey(w)===previous))matchSelect.value=previous;
+   else if(games.length)matchSelect.value=matchKey(games[0]);
+   updateOverrideChoices();
+  }
+  updateOverrideMatches();matchSelect.onchange=updateOverrideChoices;
+  managerSelect.onchange=()=>{const existing=getStatus(getMatch())?.members.find(m=>String(m.id)===managerSelect.value);teamSelect.value=existing?.pick||'';label.textContent='';};
+  button.onclick=async()=>{
+   const match=getMatch(),manager=managerSelect.value,pick=teamSelect.value;
+   const existing=getStatus(match)?.members.find(m=>String(m.id)===manager);
+   if(!match||!existing||![match.away,match.home].includes(pick)){label.textContent='Choose a pick, manager and team first.';return;}
+   if(existing.pick===pick){label.textContent='That manager already has this pick saved.';return;}
+   const week=Number(match.week),pickNo=Number(match.pick_no||1),after=Date.now()>=Date.parse(match.kickoff),managerName=existing.name;
+   if(!confirm('Record '+managerName+' picking '+pick+' for Week '+week+' Pick '+pickNo+'?'+(after?'\n\nThe game has already started. This is a late commissioner override and will be recorded.':'')))return;
+   button.disabled=true;matchSelect.disabled=true;managerSelect.disabled=true;teamSelect.disabled=true;label.textContent='Saving correction…';
+   try{
+    const result=await rpc('gd_commissioner_set_pick',{p_week:week,p_pick_no:pickNo,p_member_id:manager,p_pick:pick},true);
+    label.textContent='✓ Saved'+(result.late?' after kickoff':'')+'.';
+    if(result.official_synced)await loadCloud();
+    await refreshPrivate(true);
+    toast('Commissioner pick saved for '+managerName);
+   }catch(err){label.textContent='Not saved: '+err.message;}
+   finally{button.disabled=false;matchSelect.disabled=false;managerSelect.disabled=false;teamSelect.disabled=false;}
+  };
  root.querySelectorAll('[data-cancel-gd-week]').forEach(b=>b.onclick=async()=>{
   const week=Number(b.dataset.cancelGdWeek),pickNo=Number(b.dataset.cancelGdPick);
   const match=weeks.find(w=>Number(w.week)===week&&Number(w.pick_no||1)===pickNo);
@@ -178,6 +185,7 @@ function privatePanel(){
   linkButtons(root.querySelector('#privResult'));
   weeks=await rpc('gd_public_weeks');window.kcGameDayLatestWeeks=weeks;
   adminWeeks=await rpc('gd_admin_status',{},true);
+   updateOverrideMatches();
   const taken=weeks.filter(w=>Number(w.week)===week).map(w=>Number(w.pick_no||1));
   root.querySelector('#privWeek').value=week;
   root.querySelector('#privPickNo').value=String([1,2,3,4].find(n=>!taken.includes(n))||1);
