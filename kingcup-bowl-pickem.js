@@ -116,7 +116,7 @@ function adminDraft(box,admin){
  };
 }
 function adminPublished(box,admin){
- const div=document.createElement('div');div.className='card';div.innerHTML='<h3>Commissioner — Bowl Pick’em</h3><p class="note">You can view submitted picks immediately; other managers see them only after the deadline. Scores count one point per correctly recorded winner.</p><div id="bowlStatus"></div><div id="bowlLinks"></div><details><summary class="sectionhead">Score completed bowls</summary><button class="secondary full" id="bowlSync">Check ESPN for final scores</button><p class="note">You can also choose a winner manually if ESPN is missing a result.</p><div id="bowlResults"></div><button class="full" id="bowlSaveResults">Save selected winners</button><p id="bowlResultMsg" class="note"></p></details><button class="secondary full" id="bowlFinalize">Finalize Bowl Pick’em places for KingCup</button><p class="note">Only use after every bowl is final. This automatically awards overall KingCup placing points through the existing scoring table.</p>';
+ const div=document.createElement('div');div.className='card';div.innerHTML='<h3>Commissioner — Bowl Pick’em</h3><p class="note">You can view submitted picks immediately; other managers see them only after the deadline. Scores count one point per correctly recorded winner.</p><div id="bowlStatus"></div><div id="bowlLinks"></div><button class="full" id="bowlSync">🔄 Sync Games &amp; Winners</button><p id="bowlResultMsg" class="note">Automatically save completed ESPN games and recalculate standings.</p><details><summary class="sectionhead">Manual result corrections</summary><div id="bowlResults"></div><button class="full" id="bowlSaveResults">Save selected winners</button></details><button class="secondary full" id="bowlFinalize">Finalize Bowl Pick’em places for KingCup</button><p class="note">Only use after every bowl is final. This automatically awards overall KingCup placing points through the existing scoring table.</p>';
  box.appendChild(div);
  const status=div.querySelector('#bowlStatus');
  status.innerHTML='<h3>Manager pick tracker</h3>'+admin.members.map(m=>'<details class="item"><summary><b>'+safe(m.name)+'</b> — '+(m.submitted?'Submitted '+stamp(m.submitted_at):'Not submitted')+'</summary>'+(m.submitted?admin.games.map(g=>'<div class="mini">'+safe(g.bowl)+': '+safe(m.picks?.[g.id]||'No pick')+'</div>').join(''):'No picks yet')+'</details>').join('')+'<button class="secondary full" id="bowlRefresh">Refresh manager submissions</button>';
@@ -143,9 +143,12 @@ function adminPublished(box,admin){
  div.querySelector('#bowlSync').onclick=async()=>{
   const btn=div.querySelector('#bowlSync'),msg=div.querySelector('#bowlResultMsg');btn.disabled=true;msg.textContent='Checking final results on ESPN…';
   try{
-   const found=await espnGames();let changed=0;
-   for(const game of found.games){if(!game.winner)continue;const currentGame=admin.games.find(x=>x.id===game.id);if(currentGame&&[currentGame.away,currentGame.home].includes(game.winner)){current[game.id]=game.winner;changed++}}
-   resultFields();msg.textContent='Found '+changed+' final scores on ESPN. Review the winners, then tap Save selected winners.';
+   const found=await espnGames(),vals=[];
+   for(const game of found.games){if(!game.winner)continue;const currentGame=admin.games.find(x=>x.id===game.id);if(currentGame&&[currentGame.away,currentGame.home].includes(game.winner)&&currentGame.winner!==game.winner)vals.push({id:game.id,winner:game.winner})}
+   if(!vals.length){msg.textContent='No new final results found.'+(found.partial?' ESPN returned a partial schedule; try again later.':'');return}
+   const j=await rpc('bpk_record_results',{p_season:season,p_results:vals},true);
+   await bowlDetail();toast('Synced '+j.updated+' final winners — standings recalculated');
+
   }catch(e){msg.textContent=e.message}finally{btn.disabled=false}
  };
  div.querySelector('#bowlSaveResults').onclick=async()=>{
