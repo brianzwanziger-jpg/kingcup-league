@@ -95,12 +95,20 @@ async function bowlDetail(){
   }else box.innerHTML='<p class="note">Bowl Pick’em is being prepared. The commissioner will post the complete bowl schedule and send each manager a private pick link once matchups are announced.</p>';
  }catch(e){box.innerHTML='<p class="note">Could not load Bowl Pick’em: '+safe(e.message)+'</p>'}
 }
+function openManagerPreview(games,deadline){
+ if(!games.length)return alert('Load the bowl schedule first.');
+ if(!deadline||!Number.isFinite(Date.parse(deadline)))return alert('Choose a valid pick deadline first.');
+ sessionStorage.setItem('kingcup-bowl-preview-data',JSON.stringify({name:'Commissioner test manager',deadline,games:games.map(({id,bowl,away,home,kickoff})=>({id,bowl,away,home,kickoff})),picks:{},submitted:false,locked:false}));
+ sessionStorage.removeItem('kingcup-bowl-preview-picks');
+ location.href='bowl-picks.html?preview=1&v=2';
+}
 function adminDraft(box,admin){
  draft=(admin?.games||[]).map(x=>({...x}));
- box.innerHTML='<h3>Commissioner setup — Bowl Pick’em</h3><p class="note">After Selection Sunday, import the full ESPN postseason slate. Check the matchups, choose the games to include, and set one deadline before the first bowl. You can edit the schedule until private links are created.</p><button class="secondary full" id="bowlImport">Load postseason games from ESPN</button><p id="bowlImportInfo" class="note"></p><div id="bowlDraft"></div>'+
+ box.innerHTML='<h3>Commissioner setup — Bowl Pick’em</h3><p class="note">After Selection Sunday, import the full ESPN postseason slate. Check the matchups, choose the games to include, and set one deadline before the first bowl. You can edit the schedule until private links are created.</p><button class="full" id="bowlPreview">Preview Manager Pick Sheet</button><p class="note">Try all picks and the championship tiebreaker without saving real submissions.</p><button class="secondary full" id="bowlImport">Load postseason games from ESPN</button><p id="bowlImportInfo" class="note"></p><div id="bowlDraft"></div>'+
  '<details><summary class="sectionhead">Add a bowl game manually</summary><label>Bowl name</label><input id="bowlName" placeholder="Bowl name"><label>Away team</label><input id="bowlAway"><label>Home team</label><input id="bowlHome"><label>Kickoff (local)</label><input id="bowlKickoff" type="datetime-local"><button class="secondary full" id="bowlManual">Add matchup</button></details>'+
  '<label>Deadline for EVERYONE (local time)</label><input type="datetime-local" id="bowlDeadline" value="'+(admin?.deadline?dateInput(new Date(admin.deadline)):'')+'"><button class="full" id="bowlSave">Save draft bowl schedule</button><button class="secondary full" id="bowlPublish">Create private manager links and publish</button><p class="note">Publish only after verifying the complete matchups and deadline. All submissions will use the same locked schedule.</p><p id="bowlAdminMessage" class="note"></p>';
  const draftBox=box.querySelector('#bowlDraft');draftList(draftBox);
+ box.querySelector('#bowlPreview').onclick=()=>openManagerPreview(draft,box.querySelector('#bowlDeadline').value);
  box.querySelector('#bowlImport').onclick=async()=>{
   const btn=box.querySelector('#bowlImport'),info=box.querySelector('#bowlImportInfo');btn.disabled=true;info.textContent='Checking ESPN postseason dates…';
   try{const incoming=await espnGames();if(!incoming.games.length)throw Error('No fully announced bowl matchups yet. Retry after Selection Sunday, or enter games manually.');
@@ -129,6 +137,7 @@ function adminDraft(box,admin){
 function adminPublished(box,admin){
  const div=document.createElement('div');div.className='card';div.innerHTML='<h3>Commissioner — Bowl Pick’em</h3><p class="note">You can view submitted picks immediately; other managers see them only after the deadline. Scores count one point per correctly recorded winner.</p><div id="bowlStatus"></div><div id="bowlLinks"></div><button class="full" id="bowlSync">🔄 Sync Games &amp; Winners</button><p id="bowlResultMsg" class="note">Automatically save completed ESPN games and recalculate standings.</p><details><summary class="sectionhead">Manual result corrections</summary><div id="bowlResults"></div><button class="full" id="bowlSaveResults">Save selected winners</button></details><button class="secondary full" id="bowlFinalize">Finalize Bowl Pick’em places for KingCup</button><p class="note">Only use after every bowl is final. This automatically awards overall KingCup placing points through the existing scoring table.</p>';
  box.appendChild(div);
+ const previewBtn=document.createElement('button');previewBtn.className='secondary full';previewBtn.textContent='Preview Manager Pick Sheet';previewBtn.onclick=()=>openManagerPreview(admin.games,admin.deadline);div.prepend(previewBtn);
  const status=div.querySelector('#bowlStatus');
  status.innerHTML='<h3>Manager pick tracker</h3>'+admin.members.map(m=>'<details class="item"><summary><b>'+safe(m.name)+'</b> — '+(m.submitted?'Submitted '+stamp(m.submitted_at):'Not submitted')+'</summary>'+(m.submitted?admin.games.map(g=>'<div class="mini">'+safe(g.bowl)+': '+safe(m.picks?.[g.id]||'No pick')+'</div>').join(''):'No picks yet')+'</details>').join('')+'<button class="secondary full" id="bowlRefresh">Refresh manager submissions</button>';
  status.querySelector('#bowlRefresh').onclick=bowlDetail;
