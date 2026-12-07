@@ -51,16 +51,30 @@ async function espnGames(){
 }
 const bracketLabel=g=>{const names={'cfp-q1':'Peach Bowl','cfp-q2':'Fiesta Bowl','cfp-q3':'Cotton Bowl','cfp-q4':'Rose Bowl','cfp-s1':'Orange Bowl','cfp-s2':'Sugar Bowl','cfp-final':'National Championship'};return names[g.id]||(g.id.startsWith('cfp-f')?'':g.bowl)};
 const bracketTime=g=>new Date(g.kickoff).toLocaleString('en-US',{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'});
+const espnSlots={'cfp-f8':'401874295','cfp-f6':'401874296','cfp-f5':'401874297','cfp-f7':'401874298','cfp-q2':'401874299','cfp-q3':'401874320','cfp-q1':'401874342','cfp-q4':'401874321','cfp-s1':'401874300','cfp-s2':'401874301','cfp-final':'401874322'};
+const teamRecords=new Map(),gameOdds=new Map();
+const espnId=g=>espnSlots[g.id]||(/^\d+$/.test(g.id)?g.id:null);
+const teamRecord=t=>teamRecords.get(t)||'';
+const espnLink=g=>{const id=espnId(g);return id?'https://www.espn.com/college-football/game/_/gameId/'+id:null};
+async function loadMatchupInfo(games){
+ const dates=[...new Set(games.map(g=>new Date(g.kickoff).toISOString().slice(0,10).replace(/-/g,'')))];
+ for(let i=0;i<dates.length;i+=6)await Promise.allSettled(dates.slice(i,i+6).map(async date=>{
+  const r=await fetch('https://site.api.espn.com/apis/site/v2/sports/football/college-football/scoreboard?groups=80&limit=300&dates='+date);if(!r.ok)return;const j=await r.json();
+  for(const e of j.events||[]){const c=e.competitions?.[0];for(const t of c?.competitors||[]){const n=t.team?.displayName,rec=t.records?.find(x=>x.type==='total'||x.name==='overall')?.summary||t.records?.[0]?.summary;if(n&&rec&&/^\d+-\d+(?:-\d+)?$/.test(rec))teamRecords.set(n,rec)}const odds=c?.odds?.[0]?.details;if(odds)gameOdds.set(String(e.id),odds)}
+ }));
+}
+const teamDisplay=t=>safe(t)+(teamRecord(t)?' ('+safe(teamRecord(t))+')':'');
+const oddsLink=g=>espnLink(g)?'<a style="font-size:12px;color:#e2ba63" href="'+safe(espnLink(g))+'" target="_blank" rel="noopener noreferrer">'+(gameOdds.has(espnId(g))?safe(gameOdds.get(espnId(g)))+' · ESPN':'ESPN matchup / spread')+'</a>':'';
 const isCFP=g=>g.id.startsWith('cfp-');
 function bracketView(games,picks=null){
  const rounds=[['First round',['cfp-f8','cfp-f5','cfp-f7','cfp-f6']],['Quarterfinals',['cfp-q1','cfp-q4','cfp-q2','cfp-q3']],['Semifinals',['cfp-s1','cfp-s2']],['Championship',['cfp-final']]];
  const ref=t=>t?.startsWith('@')?(picks?.[t.slice(1)]||games.find(g=>g.id===t.slice(1))?.winner||'Winner of '+(games.find(g=>g.id===t.slice(1))?.bowl||t.slice(1))):t;
- return '<div style="display:flex;gap:10px;overflow-x:auto;padding:8px 0">'+rounds.map(([name,ids])=>'<div style="flex:0 0 180px;display:flex;flex-direction:column;justify-content:space-around;gap:8px"><b style="font-size:13px;color:#e2ba63">'+name+'</b>'+ids.map(id=>{const g=games.find(x=>x.id===id);if(!g)return '';return '<div class="item" style="font-size:13px"><small>'+(bracketLabel(g)?safe(bracketLabel(g))+' · ':'')+safe(bracketTime(g))+'</small><div>'+safe(ref(g.away))+'</div><div>'+safe(ref(g.home))+'</div>'+(picks?'<b>Pick: '+safe(picks[id]||'—')+(g.winner?(picks[id]===g.winner?' ✓':' ✕'):'')+'</b>':g.winner?'<b>Winner: '+safe(g.winner)+'</b>':'')+'</div>'}).join('')+'</div>').join('')+'</div>';
+ return '<div style="display:flex;gap:10px;overflow-x:auto;padding:8px 0">'+rounds.map(([name,ids])=>'<div style="flex:0 0 180px;display:flex;flex-direction:column;justify-content:space-around;gap:8px"><b style="font-size:13px;color:#e2ba63">'+name+'</b>'+ids.map(id=>{const g=games.find(x=>x.id===id);if(!g)return '';return '<div class="item" style="font-size:13px"><small>'+(bracketLabel(g)?safe(bracketLabel(g))+' · ':'')+safe(bracketTime(g))+'</small><div>'+teamDisplay(ref(g.away))+'</div><div>'+teamDisplay(ref(g.home))+'</div>'+(picks?'<b>Pick: '+safe(picks[id]||'—')+(g.winner?(picks[id]===g.winner?' ✓':' ✕'):'')+'</b>':g.winner?'<b>Winner: '+safe(g.winner)+'</b>':'')+oddsLink(g)+'</div>'}).join('')+'</div>').join('')+'</div>';
 }
 function draftList(host){
  const regular=draft.filter(g=>!isCFP(g)),cfp=draft.filter(isCFP);
  host.innerHTML='<p class="note">'+draft.length+' total picks · '+regular.length+' regular bowls · '+cfp.length+' playoff games</p><h3>Regular bowl games ('+regular.length+')</h3>'+
- regular.map(g=>'<div class="item row between" style="gap:9px"><span style="min-width:0;flex:1"><b>'+safe(g.bowl)+'</b><br><span class="note">'+safe(g.away)+' vs '+safe(g.home)+' · '+safe(stamp(g.kickoff))+'</span></span><button class="secondary" data-bowl-remove="'+draft.indexOf(g)+'">Remove</button></div>').join('')+(cfp.length?'<h3>College Football Playoff bracket ('+cfp.length+')</h3>'+bracketView(cfp):'')+'<p class="note">Playoff games are counted only once, in the bracket.</p>';
+ regular.map(g=>'<div class="item row between" style="gap:9px"><span style="min-width:0;flex:1"><b>'+safe(g.bowl)+'</b><br><span class="note">'+teamDisplay(g.away)+' vs '+teamDisplay(g.home)+' · '+safe(stamp(g.kickoff))+'</span><br>'+oddsLink(g)+'</span><button class="secondary" data-bowl-remove="'+draft.indexOf(g)+'">Remove</button></div>').join('')+(cfp.length?'<h3>College Football Playoff bracket ('+cfp.length+')</h3>'+bracketView(cfp):'')+'<p class="note">Playoff games are counted only once, in the bracket.</p>';
  host.querySelectorAll('[data-bowl-remove]').forEach(b=>b.onclick=()=>{draft.splice(Number(b.dataset.bowlRemove),1);draftList(host)});
 }
 function leaderRows(members,games,locked){
@@ -88,11 +102,13 @@ async function bowlDetail(){
   let admin=null;
   if(isAdmin()){admin=await rpc('bpk_admin_status',{p_season:season},true);try{phones=await rpc('gd_phone_list',{},true)||{}}catch{}}
   if(state){
+   await loadMatchupInfo(state.games);
    box.innerHTML='<h3>2026–27 Bowl Picks</h3><p><b>'+state.games.length+' games</b> · Picks lock '+safe(stamp(state.deadline))+'</p><p class="note">'+(state.locked?'Picks are locked.':'Managers can still submit or update their picks.')+'</p><p><b>'+state.members.filter(m=>m.submitted).length+' of '+state.members.length+' submitted</b></p><h3>Current Bowl Standings</h3><p class="note">Tap a manager’s name to view their bowl picks'+(state.locked?'.': ' after all picks lock.')+'</p><div id="bowlLiveLeaderboard">'+leaderRows(state.members,state.games,state.locked)+'</div>'+
    (state.members.length&&state.members.every(m=>m.submitted)?'':'<details><summary class="sectionhead">Bowl matchups &amp; results ('+state.games.filter(g=>!isCFP(g)).length+')</summary><div id="bowlLiveResults">'+state.games.filter(g=>!isCFP(g)).map(g=>'<div class="item"><b>'+safe(g.bowl)+'</b><div class="note">'+safe(g.away)+' vs '+safe(g.home)+' · '+safe(stamp(g.kickoff))+'</div><div>'+safe(g.winner?'Winner: '+g.winner :'Awaiting final result')+'</div></div>').join('')+'</div></details>')+
    '<details><summary class="sectionhead">College Football Playoff bracket</summary><div id="bowlLiveBracket">'+bracketView(state.games.filter(isCFP))+'</div></details>';
    if(admin)adminPublished(box,admin);
   }else if(admin){
+   await loadMatchupInfo(admin.games||[]);
    adminDraft(box,admin);
   }else box.innerHTML='<p class="note">Bowl Pick’em is being prepared. The commissioner will post the complete bowl schedule and send each manager a private pick link once matchups are announced.</p>';
  }catch(e){box.innerHTML='<p class="note">Could not load Bowl Pick’em: '+safe(e.message)+'</p>'}
@@ -102,7 +118,7 @@ function openManagerPreview(games,deadline){
  if(!deadline||!Number.isFinite(Date.parse(deadline)))return alert('Choose a valid pick deadline first.');
  sessionStorage.setItem('kingcup-bowl-preview-data',JSON.stringify({name:'Commissioner test manager',deadline,games:games.map(({id,bowl,away,home,kickoff})=>({id,bowl,away,home,kickoff})),picks:{},submitted:false,locked:false}));
  sessionStorage.removeItem('kingcup-bowl-preview-picks');
- location.href='bowl-picks.html?preview=1&v=3';
+ location.href='bowl-picks.html?preview=1&v=4';
 }
 function adminDraft(box,admin){
  draft=(admin?.games||[]).map(x=>({...x}));
