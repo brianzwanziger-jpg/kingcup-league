@@ -193,18 +193,31 @@ function adminPublished(box,admin){
   try{const j=await rpc('bpk_record_results',{p_season:season,p_results:vals},true);msg.textContent='Saved '+j.updated+' final winners.';await bowlDetail();toast('Bowl standings recalculated')}
   catch(e){msg.textContent=e.message}finally{btn.disabled=false}
  };
- div.querySelector('#bowlFinalize').onclick=async()=>{
+ const finalBtn=div.querySelector('#bowlFinalize');
+ const event=data.events.find(x=>x.id==='e1');
+ if(event?.status==='Final'){
+ finalBtn.textContent='Reverse Finalization';
+ finalBtn.onclick=async()=>{if(!confirm('Reopen Bowl Pick’em standings and remove its KingCup placing points? Saved picks and game results remain unchanged.'))return;event.results={};event.status='Active';await save();await bowlDetail()};
+ const resend=document.createElement('button');resend.className='secondary full';resend.textContent='Send / Retry Final Rankings Push';resend.onclick=async()=>{try{await kcSendFinal(data,event);toast('Final rankings delivery checked');}catch(e){alert(e.message)}};finalBtn.after(resend);
+ }else{
+ finalBtn.textContent='End Season / Finalize Results';
+ finalBtn.onclick=async()=>{
   try{
    const fresh=await rpc('bpk_admin_status',{p_season:season},true);
+   if(Date.now()<Date.parse(fresh.deadline))throw Error('The picks deadline has not passed.');
    if(fresh.games.some(g=>g.id==='cfp-final')&&championshipTotal(fresh.games)==null)throw Error('Championship final score has not synced yet.');
    if(fresh.games.some(g=>!g.winner))throw Error('Some bowl games are not final yet.');
    const ranking=fresh.members.map(m=>({id:m.id,name:m.name,score:fresh.games.filter(g=>m.picks?.[g.id]===g.winner).length,gap:gap(m,fresh.games)})).sort(compare);
-   const e=data.events.find(x=>x.id==='e1');if(!e)throw Error('Bowl event is missing.');
-   if(!confirm('Finalize all '+ranking.length+' managers in Bowl Pick’em and update overall KingCup placing points? Existing Bowl placements will be replaced.'))return;
-   const positions={};ranking.forEach((m,i)=>{positions[m.id]={place:ranking.findIndex(x=>x.score===m.score&&x.gap===m.gap)+1}});
-   e.results=positions;e.status='Final';await save();toast('Bowl placements saved to KingCup standings');
+   if(!ranking.length||!event)throw Error('Missing managers or Bowl event.');
+   const positions={};ranking.forEach(m=>{positions[m.id]={place:ranking.findIndex(x=>x.score===m.score&&x.gap===m.gap)+1}});
+   const prospective={...event,results:positions,status:'Final'};const rows=kcFinalRows(data,prospective);
+   if(!rows)throw Error('Invalid final rankings.');
+   if(!confirm('Finalize Bowl Pick’em and send final rankings by push?\n\n'+rows.map(r=>(r.tied?'T-':'')+kcOrdinal(r.place)+' '+r.name+' — '+fmt(r.points)+' pts').join('\n')))return;
+   event.results=positions;event.status='Final';await save();await bowlDetail();
   }catch(e){alert(e.message)}
  };
+ }
+
 }
 let bowlLeaderboardRefreshing=false;
 setInterval(async()=>{
