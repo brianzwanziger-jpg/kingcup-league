@@ -113,6 +113,11 @@ async function bowlDetail(){
    (state.members.length&&state.members.every(m=>m.submitted)?'':'<details><summary class="sectionhead">Bowl matchups &amp; results ('+state.games.filter(g=>!isCFP(g)).length+')</summary><div id="bowlLiveResults">'+state.games.filter(g=>!isCFP(g)).map(g=>'<div class="item"><b>'+safe(g.bowl)+'</b><div class="note">'+safe(g.away)+' vs '+safe(g.home)+' · '+safe(stamp(g.kickoff))+'</div><div>'+safe(g.winner?'Winner: '+g.winner :'Awaiting final result')+'</div></div>').join('')+'</div></details>')+
    '<details><summary class="sectionhead">College Football Playoff bracket</summary><div id="bowlLiveBracket">'+bracketView(state.games.filter(isCFP))+'</div></details>';
    if(admin){adminPublished(box,admin);commissionerDashboard(box,admin);}
+   const entry=document.createElement('div');entry.className='item';entry.style.marginBottom='16px';
+   entry.innerHTML='<button type="button" class="full" id="bowlMyPicks" style="background:#f3d77a;color:#142019;font-weight:800">🏈 '+(state.locked?'View My Bowl Picks':'Make / Edit My Bowl Picks')+'</button><p class="note" id="bowlMyPicksStatus" role="status">Open your own private pick sheet.</p>';
+   box.prepend(entry);
+   entry.querySelector('#bowlMyPicks').onclick=async()=>{const btn=entry.querySelector('button'),msg=entry.querySelector('#bowlMyPicksStatus');btn.disabled=true;try{const code=localStorage.getItem('kingcup-manager-push-code');if(!code)throw Error('Open your original Bowl Pick’em notification, or enable notifications with your team PIN in GameDay first.');const response=await fetch(cfg.url.replace(/\/$/,'')+'/functions/v1/kingcup-push',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'manager-bowl-link',code})});const v=await response.json();if(!response.ok||!v.url)throw Error(v.error||'Private pick sheet unavailable');location.href=v.url;}catch(e){msg.textContent=e.message;btn.disabled=false;}};
+
   }else if(admin){
    await loadMatchupInfo(admin.games||[]);
    adminDraft(box,admin);
