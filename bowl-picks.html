@@ -13,6 +13,18 @@ const conf=window.KINGCUP_CONFIG;
 async function call(name,args){const r=await fetch(conf.url.replace(/\/$/,'')+'/rest/v1/rpc/'+name,{method:'POST',headers:{'Content-Type':'application/json','apikey':conf.anonKey,'Authorization':'Bearer '+conf.anonKey},body:JSON.stringify(args)});const j=await r.json().catch(()=>null);if(!r.ok)throw Error(j?.message||j?.error||'Could not load picks');return j}
 const bracketLabel=g=>{const names={'cfp-q1':'Peach Bowl','cfp-q2':'Fiesta Bowl','cfp-q3':'Cotton Bowl','cfp-q4':'Rose Bowl','cfp-s1':'Orange Bowl','cfp-s2':'Sugar Bowl','cfp-final':'National Championship'};return names[g.id]||(g.id.startsWith('cfp-f')?'':g.bowl)};
 const bracketTime=g=>new Date(g.kickoff).toLocaleString('en-US',{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'});
+const espnSlots={'cfp-f8':'401874295','cfp-f6':'401874296','cfp-f5':'401874297','cfp-f7':'401874298','cfp-q2':'401874299','cfp-q3':'401874320','cfp-q1':'401874342','cfp-q4':'401874321','cfp-s1':'401874300','cfp-s2':'401874301','cfp-final':'401874322'};
+const teamRecords=new Map(),gameOdds=new Map();
+const espnId=g=>espnSlots[g.id]||(/^\d+$/.test(g.id)?g.id:null);
+const teamRecord=t=>teamRecords.get(t)||'';
+const espnLink=g=>{const id=espnId(g);return id?'https://www.espn.com/college-football/game/_/gameId/'+id:null};
+async function loadMatchupInfo(games){
+ const dates=[...new Set(games.map(g=>new Date(g.kickoff).toISOString().slice(0,10).replace(/-/g,'')))];
+ for(let i=0;i<dates.length;i+=6)await Promise.allSettled(dates.slice(i,i+6).map(async date=>{
+  const r=await fetch('https://site.api.espn.com/apis/site/v2/sports/football/college-football/scoreboard?groups=80&limit=300&dates='+date);if(!r.ok)return;const j=await r.json();
+  for(const e of j.events||[]){const c=e.competitions?.[0];for(const t of c?.competitors||[]){const n=t.team?.displayName,rec=t.records?.find(x=>x.type==='total'||x.name==='overall')?.summary||t.records?.[0]?.summary;if(n&&rec&&/^\d+-\d+(?:-\d+)?$/.test(rec))teamRecords.set(n,rec)}const odds=c?.odds?.[0]?.details;if(odds)gameOdds.set(String(e.id),odds)}
+ }));
+}
 const draftKey=preview?'kingcup-bowl-preview-picks':'kingcup-bowl-draft-'+token;
 async function load(success){
  try{
@@ -23,6 +35,7 @@ async function load(success){
   const cached=JSON.parse(sessionStorage.getItem(draftKey)||'null');
   const picks=(!locked&&cached&&typeof cached==='object'?cached:v.picks)||{};
   const games=v.games||[];
+  await loadMatchupInfo(games);
   const isRef=t=>typeof t==='string'&&t.startsWith('@');
   const resolve=t=>isRef(t)?picks[t.slice(1)]:t;
   const cfp=games.filter(g=>g.id.startsWith('cfp-'));
@@ -32,7 +45,7 @@ async function load(success){
   function prune(){for(const g of ordered){if(picks[g.id]&&!options(g).includes(picks[g.id]))delete picks[g.id]}}
   prune();
   const regular=ordered.filter(g=>!g.id.startsWith('cfp-'));
-  const renderGames=list=>list.map((g)=>'<section class="game" data-game="'+esc(g.id)+'"><div class="muted">'+(g.id.startsWith('cfp-')?(bracketLabel(g)?esc(bracketLabel(g))+' · ':'')+esc(bracketTime(g)):esc(g.bowl)+' · '+esc(new Date(g.kickoff).toLocaleString()))+'</div><div class="teams">'+options(g).map(t=>'<label class="team"><input type="radio" name="game'+esc(g.id)+'" value="'+esc(t)+'" '+(t&&picks[g.id]===t?'checked':'')+' '+(locked||!t?'disabled':'')+'><span>'+esc(t||'Awaiting earlier pick')+'</span></label>').join('')+'</div></section>').join('');
+  const renderGames=list=>list.map((g)=>'<section class="game" data-game="'+esc(g.id)+'"><div class="muted">'+(g.id.startsWith('cfp-')?(bracketLabel(g)?esc(bracketLabel(g))+' · ':'')+esc(bracketTime(g)):esc(g.bowl)+' · '+esc(new Date(g.kickoff).toLocaleString()))+'</div><div class="teams">'+options(g).map(t=>'<label class="team"><input type="radio" name="game'+esc(g.id)+'" value="'+esc(t)+'" '+(t&&picks[g.id]===t?'checked':'')+' '+(locked||!t?'disabled':'')+'><span>'+esc(t||'Awaiting earlier pick')+(teamRecord(t)?' <small class="muted">('+esc(teamRecord(t))+')</small>':'')+'</span></label>').join('')+'</div>'+(espnLink(g)?'<div style="margin-top:7px;font-size:12px"><a href="'+esc(espnLink(g))+'" target="_blank" rel="noopener noreferrer">'+(gameOdds.has(espnId(g))?esc(gameOdds.get(espnId(g)))+' · ESPN':'ESPN matchup / spread')+'</a></div>':'')+'</section>').join('');
   const rounds=[['First round',['cfp-f8','cfp-f5','cfp-f7','cfp-f6']],['Quarterfinals',['cfp-q1','cfp-q4','cfp-q2','cfp-q3']],['Semifinals',['cfp-s1','cfp-s2']],['Championship',['cfp-final']]];
   const bracket=()=>rounds.map(([name,ids])=>'<div class="cfp-round"><h3>'+name+'</h3>'+renderGames(ids.map(id=>cfp.find(g=>g.id===id)).filter(Boolean))+'</div>').join('');
   root.innerHTML=(preview?'<p class="notice"><b>COMMISSIONER PREVIEW</b> — test picks only. Nothing is submitted to KingCup. <a href="index.html">Return to app</a></p>':'')+'<h2>'+esc(v.name)+'</h2><p class="muted">Choose the winner of every college football bowl matchup. All picks lock together before the first game.</p><p><b>Deadline:</b> '+esc(new Date(v.deadline).toLocaleString())+'</p><p class="notice">'+(locked?'Picks are locked. Saved picks are listed below.':'Your picks are private until the deadline. You can change and resubmit before the deadline.')+'</p>'+(success?'<p class="notice">✓ All '+games.length+' picks were saved!</p>':'')+'<div class="sticky"><div class="row"><b id="progressText"></b><span class="muted">'+(v.submitted?'Previously submitted':'Not submitted yet')+'</span></div><div class="bar"><span id="progressFill"></span></div></div><h2 style="margin-top:20px">Regular bowl games ('+regular.length+')</h2><div id="gameList">'+renderGames(regular)+'</div>'+(cfp.length?'<h2 style="margin-top:24px">College Football Playoff bracket</h2><p class="muted">Swipe across the rounds. Your selections advance automatically.</p><div class="cfp-bracket" id="cfpBracket">'+bracket()+'</div>':'')+(locked?'':'<button style="width:100%" id="savePicks">Save all my bowl picks</button><p class="muted" id="saveStatus" role="status"></p>');
