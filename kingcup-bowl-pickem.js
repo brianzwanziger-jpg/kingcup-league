@@ -182,15 +182,10 @@ function adminPublished(box,admin){
   results.querySelectorAll('select').forEach(el=>el.onchange=()=>{current[el.dataset.bowlResult]=el.value});
  }resultFields();
  div.querySelector('#bowlSync').onclick=async()=>{
-  const btn=div.querySelector('#bowlSync'),msg=div.querySelector('#bowlResultMsg');btn.disabled=true;msg.textContent='Checking final results on ESPN…';
-  try{
-   const found=await espnGames(),vals=[];
-   for(const game of found.games){if(!game.winner)continue;const currentGame=admin.games.find(x=>x.id===game.id);if(currentGame&&[currentGame.away,currentGame.home].includes(game.winner)&&currentGame.winner!==game.winner)vals.push({id:game.id,winner:game.winner})}
-   if(!vals.length){msg.textContent='No new final results found.'+(found.partial?' ESPN returned a partial schedule; try again later.':'');return}
-   const j=await rpc('bpk_record_results',{p_season:season,p_results:vals},true);
-   await bowlDetail();toast('Synced '+j.updated+' final winners — standings recalculated');
-
-  }catch(e){msg.textContent=e.message}finally{btn.disabled=false}
+ const btn=div.querySelector('#bowlSync'),msg=div.querySelector('#bowlResultMsg');btn.disabled=true;msg.textContent='Requesting ESPN results…';
+ try{const j=await rpc('bpk_sync_now',{},true);msg.textContent='Requested '+j.queued+' ESPN dates; '+j.updated+' results processed. Results refresh automatically.';
+ if(j.queued){await new Promise(r=>setTimeout(r,4000));const next=await rpc('bpk_sync_now',{},true);await bowlDetail();toast('ESPN sync: '+(j.updated+next.updated)+' results processed; pending responses continue automatically.');}else{await bowlDetail();toast('ESPN sync: '+j.updated+' results processed.');}
+ }catch(e){msg.textContent=e.message}finally{btn.disabled=false}
  };
  div.querySelector('#bowlSaveResults').onclick=async()=>{
   const btn=div.querySelector('#bowlSaveResults'),msg=div.querySelector('#bowlResultMsg'),vals=[...results.querySelectorAll('select')].map(el=>({id:el.dataset.bowlResult,winner:el.value})).filter(x=>x.winner);
