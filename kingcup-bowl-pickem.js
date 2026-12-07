@@ -49,9 +49,16 @@ async function espnGames(){
  }
  return {games:[...unique.values()].sort(gameSort),partial:errors.length>0&&unique.size<35,errors};
 }
+const isCFP=g=>g.id.startsWith('cfp-');
+function bracketView(games,picks=null){
+ const rounds=[['First round',['cfp-f8','cfp-f5','cfp-f7','cfp-f6']],['Quarterfinals',['cfp-q1','cfp-q4','cfp-q2','cfp-q3']],['Semifinals',['cfp-s1','cfp-s2']],['Championship',['cfp-final']]];
+ const ref=t=>t?.startsWith('@')?(picks?.[t.slice(1)]||games.find(g=>g.id===t.slice(1))?.winner||'Winner of '+(games.find(g=>g.id===t.slice(1))?.bowl||t.slice(1))):t;
+ return '<div style="display:flex;gap:10px;overflow-x:auto;padding:8px 0">'+rounds.map(([name,ids])=>'<div style="flex:0 0 180px;display:flex;flex-direction:column;justify-content:space-around;gap:8px"><b style="font-size:13px;color:#e2ba63">'+name+'</b>'+ids.map(id=>{const g=games.find(x=>x.id===id);if(!g)return '';return '<div class="item" style="font-size:13px"><small>'+safe(g.bowl)+'</small><div>'+safe(ref(g.away))+'</div><div>'+safe(ref(g.home))+'</div>'+(picks?'<b>Pick: '+safe(picks[id]||'—')+(g.winner?(picks[id]===g.winner?' ✓':' ✕'):'')+'</b>':g.winner?'<b>Winner: '+safe(g.winner)+'</b>':'')+'</div>'}).join('')+'</div>').join('')+'</div>';
+}
 function draftList(host){
- host.innerHTML='<p class="note">'+draft.length+' matchups selected. Verify the list includes every bowl you want, including any playoff games whose teams are known. All 11 playoff slots are included; later teams advance from each manager’s picks.</p>'+
- draft.map((g,i)=>'<div class="item row between" style="gap:9px"><span style="min-width:0;flex:1"><b>'+safe(g.bowl)+'</b><br><span class="note">'+safe(g.away)+' vs '+safe(g.home)+' · '+safe(stamp(g.kickoff))+'</span></span><button class="secondary" data-bowl-remove="'+i+'">Remove</button></div>').join('')+'<p class="note">Remove any games you do not want included before saving and publishing.</p>';
+ const regular=draft.filter(g=>!isCFP(g)),cfp=draft.filter(isCFP);
+ host.innerHTML='<p class="note">'+draft.length+' total picks · '+regular.length+' regular bowls · '+cfp.length+' playoff games</p><h3>Regular bowl games ('+regular.length+')</h3>'+
+ regular.map(g=>'<div class="item row between" style="gap:9px"><span style="min-width:0;flex:1"><b>'+safe(g.bowl)+'</b><br><span class="note">'+safe(g.away)+' vs '+safe(g.home)+' · '+safe(stamp(g.kickoff))+'</span></span><button class="secondary" data-bowl-remove="'+draft.indexOf(g)+'">Remove</button></div>').join('')+(cfp.length?'<h3>College Football Playoff bracket ('+cfp.length+')</h3>'+bracketView(cfp):'')+'<p class="note">Playoff games are counted only once, in the bracket.</p>';
  host.querySelectorAll('[data-bowl-remove]').forEach(b=>b.onclick=()=>{draft.splice(Number(b.dataset.bowlRemove),1);draftList(host)});
 }
 function leaderRows(members,games,locked){
@@ -60,11 +67,11 @@ function leaderRows(members,games,locked){
  return '<p class="note">'+done+' of '+games.length+' games finalized · 1 point per correct winner</p>'+
  ranked.map((m,i,all)=>{
   const rank=all.findIndex(x=>x.correct===m.correct&&x.gap===m.gap)+1;
-  const details=locked?(m.submitted?'<div class="kc-bowl-manager-picks">'+games.map(g=>{
+  const details=locked?(m.submitted?'<div class="kc-bowl-manager-picks">'+games.filter(g=>!isCFP(g)).map(g=>{
    const pick=m.picks?.[g.id]||'No pick';
    const result=g.winner?(pick===g.winner?' ✓':' ✕'):'';
    return '<div class="mini kc-bowl-pick-detail"><span>'+safe(g.bowl)+'</span><b>'+safe(pick)+result+'</b></div>'
-  }).join('')+(m.picks?._scoreAway!=null?'<p class="note">Championship prediction: '+safe(m.picks._scoreAway)+'–'+safe(m.picks._scoreHome)+' (total '+(Number(m.picks._scoreAway)+Number(m.picks._scoreHome))+')</p>':'')+'</div>':'<p class="note">No picks submitted.</p>'):'<p class="note">Selections remain private until the shared pick deadline.</p>';
+  }).join('')+bracketView(games.filter(isCFP),m.picks)+(m.picks?._scoreAway!=null?'<p class="note">Championship prediction: '+safe(m.picks._scoreAway)+'–'+safe(m.picks._scoreHome)+' (total '+(Number(m.picks._scoreAway)+Number(m.picks._scoreHome))+')</p>':'')+'</div>':'<p class="note">No picks submitted.</p>'):'<p class="note">Selections remain private until the shared pick deadline.</p>';
   return '<details class="item kc-bowl-manager" data-bowl-member="'+safe(m.id)+'"><summary class="kc-bowl-manager-summary"><span class="kc-bowl-manager-name"><b>'+rank+'. '+safe(m.name)+'</b><small>'+(m.submitted?'Picks submitted':'Not submitted')+'</small></span><span class="kc-bowl-manager-points"><b>'+m.correct+' pt'+(m.correct===1?'':'s')+'</b><span aria-hidden="true">⌄</span></span></summary>'+details+'</details>'
  }).join('');
 }
@@ -80,8 +87,8 @@ async function bowlDetail(){
   if(isAdmin()){admin=await rpc('bpk_admin_status',{p_season:season},true);try{phones=await rpc('gd_phone_list',{},true)||{}}catch{}}
   if(state){
    box.innerHTML='<h3>2026–27 Bowl Picks</h3><p><b>'+state.games.length+' games</b> · Picks lock '+safe(stamp(state.deadline))+'</p><p class="note">'+(state.locked?'Picks are locked.':'Managers can still submit or update their picks.')+'</p><p><b>'+state.members.filter(m=>m.submitted).length+' of '+state.members.length+' submitted</b></p><h3>Current Bowl Standings</h3><p class="note">Tap a manager’s name to view their bowl picks'+(state.locked?'.': ' after all picks lock.')+'</p><div id="bowlLiveLeaderboard">'+leaderRows(state.members,state.games,state.locked)+'</div>'+
-   (state.members.length&&state.members.every(m=>m.submitted)?'':'<details><summary class="sectionhead">Bowl matchups &amp; results ('+state.games.length+')</summary><div id="bowlLiveResults">'+state.games.map(g=>'<div class="item"><b>'+safe(g.bowl)+'</b><div class="note">'+safe(g.away)+' vs '+safe(g.home)+' · '+safe(stamp(g.kickoff))+'</div><div>'+safe(g.winner?'Winner: '+g.winner :'Awaiting final result')+'</div></div>').join('')+'</div></details>')+
-   '';
+   (state.members.length&&state.members.every(m=>m.submitted)?'':'<details><summary class="sectionhead">Bowl matchups &amp; results ('+state.games.filter(g=>!isCFP(g)).length+')</summary><div id="bowlLiveResults">'+state.games.filter(g=>!isCFP(g)).map(g=>'<div class="item"><b>'+safe(g.bowl)+'</b><div class="note">'+safe(g.away)+' vs '+safe(g.home)+' · '+safe(stamp(g.kickoff))+'</div><div>'+safe(g.winner?'Winner: '+g.winner :'Awaiting final result')+'</div></div>').join('')+'</div></details>')+
+   '<details><summary class="sectionhead">College Football Playoff bracket</summary><div id="bowlLiveBracket">'+bracketView(state.games.filter(isCFP))+'</div></details>';
    if(admin)adminPublished(box,admin);
   }else if(admin){
    adminDraft(box,admin);
@@ -183,7 +190,8 @@ setInterval(async()=>{
   const el=document.getElementById('bowlLiveLeaderboard');
   if(state&&el){const expanded=new Set([...el.querySelectorAll('details[data-bowl-member][open]')].map(d=>d.dataset.bowlMember));el.innerHTML=leaderRows(state.members,state.games,state.locked);el.querySelectorAll('details[data-bowl-member]').forEach(d=>{if(expanded.has(d.dataset.bowlMember))d.open=true})}
   const results=document.getElementById('bowlLiveResults');
-  if(state&&results)results.innerHTML=state.games.map(g=>'<div class="item"><b>'+safe(g.bowl)+'</b><div class="note">'+safe(g.away)+' vs '+safe(g.home)+' · '+safe(stamp(g.kickoff))+'</div><div>'+safe(g.winner?'Winner: '+g.winner:'Awaiting final result')+'</div></div>').join('');
+  if(state&&results)results.innerHTML=state.games.filter(g=>!isCFP(g)).map(g=>'<div class="item"><b>'+safe(g.bowl)+'</b><div class="note">'+safe(g.away)+' vs '+safe(g.home)+' · '+safe(stamp(g.kickoff))+'</div><div>'+safe(g.winner?'Winner: '+g.winner:'Awaiting final result')+'</div></div>').join('');
+ const bracket=document.getElementById('bowlLiveBracket');if(state&&bracket)bracket.innerHTML=bracketView(state.games.filter(isCFP));
  }catch(err){console.warn('Bowl leaderboard refresh failed',err)}
  finally{bowlLeaderboardRefreshing=false}
 },60000);
