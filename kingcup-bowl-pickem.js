@@ -123,8 +123,7 @@ function openManagerPreview(games,deadline){
  if(!games.length)return alert('Load the bowl schedule first.');
  if(!deadline||!Number.isFinite(Date.parse(deadline)))return alert('Choose a valid pick deadline first.');
  sessionStorage.setItem('kingcup-bowl-preview-data',JSON.stringify({name:'Commissioner test manager',deadline,games:games.map(({id,bowl,away,home,kickoff})=>({id,bowl,away,home,kickoff})),picks:{},submitted:false,locked:false}));
- sessionStorage.removeItem('kingcup-bowl-preview-picks');
- location.href='bowl-picks.html?preview=1&v=8';
+ location.href='bowl-picks.html?preview=1&v=9';
 }
 function adminDraft(box,admin){
  draft=(admin?.games||[]).map(x=>({...x}));
