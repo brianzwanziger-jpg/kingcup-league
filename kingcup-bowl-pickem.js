@@ -6,6 +6,10 @@ let phones={},lastSync=null;
 const stamp=s=>new Date(s).toLocaleString(),link=t=>location.origin+location.pathname.replace(/[^/]*$/,'')+'bowl-picks.html?token='+encodeURIComponent(t);
 const isAdmin=()=>!!(editing&&session);
 async function rpc(n,args={},admin=false){const r=await api('/rest/v1/rpc/'+n,{method:'POST',body:JSON.stringify(args)},admin);const j=await r.json().catch(()=>null);if(!r.ok)throw Error(j?.message||j?.error||'Request failed');return j}
+const officialCFP=[["cfp-f8","CFP First Round: 8/9","Indiana Hoosiers","BYU Cougars","2026-12-19T01:00:00Z"],["cfp-f6","CFP First Round: 6/11","Iowa Hawkeyes","Tennessee Volunteers","2026-12-19T17:00:00Z"],["cfp-f5","CFP First Round: 5/12","Boise State Broncos","Texas Longhorns","2026-12-19T20:30:00Z"],["cfp-f7","CFP First Round: 7/10","Texas Tech Red Raiders","Miami Hurricanes","2026-12-20T00:30:00Z"],["cfp-q2","CFP Quarterfinal: Fiesta Bowl","@cfp-f7","Utah Utes","2026-12-31T00:30:00Z"],["cfp-q3","CFP Quarterfinal: Cotton Bowl","@cfp-f6","Notre Dame Fighting Irish","2027-01-01T17:00:00Z"],["cfp-q1","CFP Quarterfinal: Peach Bowl","@cfp-f8","Georgia Bulldogs","2027-01-01T21:00:00Z"],["cfp-q4","CFP Quarterfinal: Rose Bowl","@cfp-f5","Wake Forest Demon Deacons","2027-01-02T01:00:00Z"],["cfp-s1","CFP Semifinal: Orange Bowl","@cfp-q1","@cfp-q4","2027-01-15T00:30:00Z"],["cfp-s2","CFP Semifinal: Sugar Bowl","@cfp-q2","@cfp-q3","2027-01-16T00:30:00Z"],["cfp-final","CFP National Championship","@cfp-s1","@cfp-s2","2027-01-26T00:30:00Z"]].map(([id,bowl,away,home,kickoff])=>({id,bowl,away,home,kickoff}));
+const championshipTotal=games=>games.find(g=>g.id==='cfp-final')?.total;
+const gap=(m,games)=>{const t=championshipTotal(games),a=m.picks?._scoreAway,b=m.picks?._scoreHome;return t==null||a==null||b==null?Infinity:Math.abs(Number(a)+Number(b)-Number(t))};
+const compare=(a,b)=>b.score-a.score||(a.gap===b.gap?0:a.gap-b.gap)||a.name.localeCompare(b.name);
 const gameSort=(a,b)=>Date.parse(a.kickoff)-Date.parse(b.kickoff);
 function dateInput(d){return new Date(d.getTime()-d.getTimezoneOffset()*60000).toISOString().slice(0,16)}
 async function espnGames(){
@@ -46,21 +50,21 @@ async function espnGames(){
  return {games:[...unique.values()].sort(gameSort),partial:errors.length>0&&unique.size<35,errors};
 }
 function draftList(host){
- host.innerHTML='<p class="note">'+draft.length+' matchups selected. Verify the list includes every bowl you want, including any playoff games whose teams are known. Later playoff rounds without named teams cannot be picked yet.</p>'+
+ host.innerHTML='<p class="note">'+draft.length+' matchups selected. Verify the list includes every bowl you want, including any playoff games whose teams are known. All 11 playoff slots are included; later teams advance from each manager’s picks.</p>'+
  draft.map((g,i)=>'<div class="item row between" style="gap:9px"><span style="min-width:0;flex:1"><b>'+safe(g.bowl)+'</b><br><span class="note">'+safe(g.away)+' vs '+safe(g.home)+' · '+safe(stamp(g.kickoff))+'</span></span><button class="secondary" data-bowl-remove="'+i+'">Remove</button></div>').join('')+'<p class="note">Remove any games you do not want included before saving and publishing.</p>';
  host.querySelectorAll('[data-bowl-remove]').forEach(b=>b.onclick=()=>{draft.splice(Number(b.dataset.bowlRemove),1);draftList(host)});
 }
 function leaderRows(members,games,locked){
  const done=games.filter(g=>g.winner).length;
- const ranked=members.slice().map(m=>({...m,correct:Number(m.correct)||0})).sort((a,b)=>b.correct-a.correct||a.name.localeCompare(b.name));
+ const ranked=members.slice().map(m=>({...m,correct:Number(m.correct)||0,score:Number(m.correct)||0,gap:gap(m,games)})).sort(compare);
  return '<p class="note">'+done+' of '+games.length+' games finalized · 1 point per correct winner</p>'+
  ranked.map((m,i,all)=>{
-  const rank=all.findIndex(x=>x.correct===m.correct)+1;
+  const rank=all.findIndex(x=>x.correct===m.correct&&x.gap===m.gap)+1;
   const details=locked?(m.submitted?'<div class="kc-bowl-manager-picks">'+games.map(g=>{
    const pick=m.picks?.[g.id]||'No pick';
    const result=g.winner?(pick===g.winner?' ✓':' ✕'):'';
    return '<div class="mini kc-bowl-pick-detail"><span>'+safe(g.bowl)+'</span><b>'+safe(pick)+result+'</b></div>'
-  }).join('')+'</div>':'<p class="note">No picks submitted.</p>'):'<p class="note">Selections remain private until the shared pick deadline.</p>';
+  }).join('')+(m.picks?._scoreAway!=null?'<p class="note">Championship prediction: '+safe(m.picks._scoreAway)+'–'+safe(m.picks._scoreHome)+' (total '+(Number(m.picks._scoreAway)+Number(m.picks._scoreHome))+')</p>':'')+'</div>':'<p class="note">No picks submitted.</p>'):'<p class="note">Selections remain private until the shared pick deadline.</p>';
   return '<details class="item kc-bowl-manager" data-bowl-member="'+safe(m.id)+'"><summary class="kc-bowl-manager-summary"><span class="kc-bowl-manager-name"><b>'+rank+'. '+safe(m.name)+'</b><small>'+(m.submitted?'Picks submitted':'Not submitted')+'</small></span><span class="kc-bowl-manager-points"><b>'+m.correct+' pt'+(m.correct===1?'':'s')+'</b><span aria-hidden="true">⌄</span></span></summary>'+details+'</details>'
  }).join('');
 }
@@ -94,7 +98,7 @@ function adminDraft(box,admin){
   const btn=box.querySelector('#bowlImport'),info=box.querySelector('#bowlImportInfo');btn.disabled=true;info.textContent='Checking ESPN postseason dates…';
   try{const incoming=await espnGames();if(!incoming.games.length)throw Error('No fully announced bowl matchups yet. Retry after Selection Sunday, or enter games manually.');
    if(draft.length&&!confirm('Replace your unsent draft with ESPN’s current postseason matchups?'))return;
-   draft=incoming.games;draftList(draftBox);info.textContent='Found '+draft.length+' matchups'+(incoming.partial?' (ESPN returned a partial schedule; review carefully).':'. Review all games before publishing.');
+   draft=[...incoming.games.filter(g=>!officialCFP.some(c=>Math.abs(Date.parse(c.kickoff)-Date.parse(g.kickoff))<60000&&(/playoff|cfp|national championship/i.test(g.bowl)||([c.away,c.home].includes(g.away)&&[c.away,c.home].includes(g.home))))),...officialCFP].sort(gameSort);draftList(draftBox);info.textContent='Found '+draft.length+' matchups'+(incoming.partial?' (ESPN returned a partial schedule; review carefully).':'. Review all games before publishing.');
   }catch(e){info.textContent=e.message}finally{btn.disabled=false}
  };
  box.querySelector('#bowlManual').onclick=()=>{
@@ -160,11 +164,12 @@ function adminPublished(box,admin){
  div.querySelector('#bowlFinalize').onclick=async()=>{
   try{
    const fresh=await rpc('bpk_admin_status',{p_season:season},true);
+   if(fresh.games.some(g=>g.id==='cfp-final')&&championshipTotal(fresh.games)==null)throw Error('Championship final score has not synced yet.');
    if(fresh.games.some(g=>!g.winner))throw Error('Some bowl games are not final yet.');
-   const ranking=fresh.members.map(m=>({id:m.id,name:m.name,score:fresh.games.filter(g=>m.picks?.[g.id]===g.winner).length})).sort((a,b)=>b.score-a.score||a.name.localeCompare(b.name));
+   const ranking=fresh.members.map(m=>({id:m.id,name:m.name,score:fresh.games.filter(g=>m.picks?.[g.id]===g.winner).length,gap:gap(m,fresh.games)})).sort(compare);
    const e=data.events.find(x=>x.id==='e1');if(!e)throw Error('Bowl event is missing.');
    if(!confirm('Finalize all '+ranking.length+' managers in Bowl Pick’em and update overall KingCup placing points? Existing Bowl placements will be replaced.'))return;
-   const positions={};ranking.forEach((m,i)=>{positions[m.id]={place:ranking.findIndex(x=>x.score===m.score)+1}});
+   const positions={};ranking.forEach((m,i)=>{positions[m.id]={place:ranking.findIndex(x=>x.score===m.score&&x.gap===m.gap)+1}});
    e.results=positions;e.status='Final';await save();toast('Bowl placements saved to KingCup standings');
   }catch(e){alert(e.message)}
  };
