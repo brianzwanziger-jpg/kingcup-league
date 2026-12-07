@@ -49,11 +49,13 @@ async function espnGames(){
  }
  return {games:[...unique.values()].sort(gameSort),partial:errors.length>0&&unique.size<35,errors};
 }
+const bracketLabel=g=>{const names={'cfp-q1':'Peach Bowl','cfp-q2':'Fiesta Bowl','cfp-q3':'Cotton Bowl','cfp-q4':'Rose Bowl','cfp-s1':'Orange Bowl','cfp-s2':'Sugar Bowl','cfp-final':'National Championship'};return names[g.id]||(g.id.startsWith('cfp-f')?'':g.bowl)};
+const bracketTime=g=>new Date(g.kickoff).toLocaleString('en-US',{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'});
 const isCFP=g=>g.id.startsWith('cfp-');
 function bracketView(games,picks=null){
  const rounds=[['First round',['cfp-f8','cfp-f5','cfp-f7','cfp-f6']],['Quarterfinals',['cfp-q1','cfp-q4','cfp-q2','cfp-q3']],['Semifinals',['cfp-s1','cfp-s2']],['Championship',['cfp-final']]];
  const ref=t=>t?.startsWith('@')?(picks?.[t.slice(1)]||games.find(g=>g.id===t.slice(1))?.winner||'Winner of '+(games.find(g=>g.id===t.slice(1))?.bowl||t.slice(1))):t;
- return '<div style="display:flex;gap:10px;overflow-x:auto;padding:8px 0">'+rounds.map(([name,ids])=>'<div style="flex:0 0 180px;display:flex;flex-direction:column;justify-content:space-around;gap:8px"><b style="font-size:13px;color:#e2ba63">'+name+'</b>'+ids.map(id=>{const g=games.find(x=>x.id===id);if(!g)return '';return '<div class="item" style="font-size:13px"><small>'+safe(g.bowl)+'</small><div>'+safe(ref(g.away))+'</div><div>'+safe(ref(g.home))+'</div>'+(picks?'<b>Pick: '+safe(picks[id]||'—')+(g.winner?(picks[id]===g.winner?' ✓':' ✕'):'')+'</b>':g.winner?'<b>Winner: '+safe(g.winner)+'</b>':'')+'</div>'}).join('')+'</div>').join('')+'</div>';
+ return '<div style="display:flex;gap:10px;overflow-x:auto;padding:8px 0">'+rounds.map(([name,ids])=>'<div style="flex:0 0 180px;display:flex;flex-direction:column;justify-content:space-around;gap:8px"><b style="font-size:13px;color:#e2ba63">'+name+'</b>'+ids.map(id=>{const g=games.find(x=>x.id===id);if(!g)return '';return '<div class="item" style="font-size:13px"><small>'+(bracketLabel(g)?safe(bracketLabel(g))+' · ':'')+safe(bracketTime(g))+'</small><div>'+safe(ref(g.away))+'</div><div>'+safe(ref(g.home))+'</div>'+(picks?'<b>Pick: '+safe(picks[id]||'—')+(g.winner?(picks[id]===g.winner?' ✓':' ✕'):'')+'</b>':g.winner?'<b>Winner: '+safe(g.winner)+'</b>':'')+'</div>'}).join('')+'</div>').join('')+'</div>';
 }
 function draftList(host){
  const regular=draft.filter(g=>!isCFP(g)),cfp=draft.filter(isCFP);
@@ -100,7 +102,7 @@ function openManagerPreview(games,deadline){
  if(!deadline||!Number.isFinite(Date.parse(deadline)))return alert('Choose a valid pick deadline first.');
  sessionStorage.setItem('kingcup-bowl-preview-data',JSON.stringify({name:'Commissioner test manager',deadline,games:games.map(({id,bowl,away,home,kickoff})=>({id,bowl,away,home,kickoff})),picks:{},submitted:false,locked:false}));
  sessionStorage.removeItem('kingcup-bowl-preview-picks');
- location.href='bowl-picks.html?preview=1&v=2';
+ location.href='bowl-picks.html?preview=1&v=3';
 }
 function adminDraft(box,admin){
  draft=(admin?.games||[]).map(x=>({...x}));
