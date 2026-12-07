@@ -6,15 +6,18 @@
 (()=>{
 const token=new URLSearchParams(location.search).get('token');
 const root=document.getElementById('content');
+const preview=new URLSearchParams(location.search).get('preview')==='1';
+let previewData=null;try{if(preview)previewData=JSON.parse(sessionStorage.getItem('kingcup-bowl-preview-data')||'null')}catch{}
 const esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const conf=window.KINGCUP_CONFIG;
 async function call(name,args){const r=await fetch(conf.url.replace(/\/$/,'')+'/rest/v1/rpc/'+name,{method:'POST',headers:{'Content-Type':'application/json','apikey':conf.anonKey,'Authorization':'Bearer '+conf.anonKey},body:JSON.stringify(args)});const j=await r.json().catch(()=>null);if(!r.ok)throw Error(j?.message||j?.error||'Could not load picks');return j}
-const draftKey='kingcup-bowl-draft-'+token;
+const draftKey=preview?'kingcup-bowl-preview-picks':'kingcup-bowl-draft-'+token;
 async function load(success){
  try{
-  if(!token)throw Error('Your private invitation link is missing.');
-  const v=await call('bpk_invitation',{p_token:token});
-  const locked=v.locked||Date.now()>=Date.parse(v.deadline);
+  if(preview&&!previewData)throw Error('Open Preview Manager Pick Sheet from commissioner mode.');
+  if(!preview&&!token)throw Error('Your private invitation link is missing.');
+  const v=preview?previewData:await call('bpk_invitation',{p_token:token});
+  const locked=!preview&&(v.locked||Date.now()>=Date.parse(v.deadline));
   const cached=JSON.parse(sessionStorage.getItem(draftKey)||'null');
   const picks=(!locked&&cached&&typeof cached==='object'?cached:v.picks)||{};
   const games=v.games||[];
@@ -28,9 +31,9 @@ async function load(success){
   prune();
   const regular=ordered.filter(g=>!g.id.startsWith('cfp-'));
   const renderGames=list=>list.map((g)=>'<section class="game" data-game="'+esc(g.id)+'"><div class="muted">'+esc(g.bowl)+' · '+esc(new Date(g.kickoff).toLocaleString())+'</div><div class="teams">'+options(g).map(t=>'<label class="team"><input type="radio" name="game'+esc(g.id)+'" value="'+esc(t)+'" '+(t&&picks[g.id]===t?'checked':'')+' '+(locked||!t?'disabled':'')+'><span>'+esc(t||'Awaiting earlier pick')+'</span></label>').join('')+'</div></section>').join('');
-  const rounds=[['First round','f'],['Quarterfinals','q'],['Semifinals','s'],['Championship','final']];
-  const bracket=()=>rounds.map(([name,key])=>'<div class="cfp-round"><h3>'+name+'</h3>'+renderGames(cfp.filter(g=>key==='final'?g.id==='cfp-final':g.id.startsWith('cfp-'+key)&&g.id!=='cfp-final'))+'</div>').join('');
-  root.innerHTML='<h2>'+esc(v.name)+'</h2><p class="muted">Choose the winner of every college football bowl matchup. All picks lock together before the first game.</p><p><b>Deadline:</b> '+esc(new Date(v.deadline).toLocaleString())+'</p><p class="notice">'+(locked?'Picks are locked. Saved picks are listed below.':'Your picks are private until the deadline. You can change and resubmit before the deadline.')+'</p>'+(success?'<p class="notice">✓ All '+games.length+' picks were saved!</p>':'')+'<div class="sticky"><div class="row"><b id="progressText"></b><span class="muted">'+(v.submitted?'Previously submitted':'Not submitted yet')+'</span></div><div class="bar"><span id="progressFill"></span></div></div><h2 style="margin-top:20px">Regular bowl games ('+regular.length+')</h2><div id="gameList">'+renderGames(regular)+'</div>'+(cfp.length?'<h2 style="margin-top:24px">College Football Playoff bracket</h2><p class="muted">Swipe across the rounds. Your selections advance automatically.</p><div class="cfp-bracket" id="cfpBracket">'+bracket()+'</div>':'')+(locked?'':'<button style="width:100%" id="savePicks">Save all my bowl picks</button><p class="muted" id="saveStatus" role="status"></p>');
+  const rounds=[['First round',['cfp-f8','cfp-f5','cfp-f7','cfp-f6']],['Quarterfinals',['cfp-q1','cfp-q4','cfp-q2','cfp-q3']],['Semifinals',['cfp-s1','cfp-s2']],['Championship',['cfp-final']]];
+  const bracket=()=>rounds.map(([name,ids])=>'<div class="cfp-round"><h3>'+name+'</h3>'+renderGames(ids.map(id=>cfp.find(g=>g.id===id)).filter(Boolean))+'</div>').join('');
+  root.innerHTML=(preview?'<p class="notice"><b>COMMISSIONER PREVIEW</b> — test picks only. Nothing is submitted to KingCup. <a href="index.html">Return to app</a></p>':'')+'<h2>'+esc(v.name)+'</h2><p class="muted">Choose the winner of every college football bowl matchup. All picks lock together before the first game.</p><p><b>Deadline:</b> '+esc(new Date(v.deadline).toLocaleString())+'</p><p class="notice">'+(locked?'Picks are locked. Saved picks are listed below.':'Your picks are private until the deadline. You can change and resubmit before the deadline.')+'</p>'+(success?'<p class="notice">✓ All '+games.length+' picks were saved!</p>':'')+'<div class="sticky"><div class="row"><b id="progressText"></b><span class="muted">'+(v.submitted?'Previously submitted':'Not submitted yet')+'</span></div><div class="bar"><span id="progressFill"></span></div></div><h2 style="margin-top:20px">Regular bowl games ('+regular.length+')</h2><div id="gameList">'+renderGames(regular)+'</div>'+(cfp.length?'<h2 style="margin-top:24px">College Football Playoff bracket</h2><p class="muted">Swipe across the rounds. Your selections advance automatically.</p><div class="cfp-bracket" id="cfpBracket">'+bracket()+'</div>':'')+(locked?'':'<button style="width:100%" id="savePicks">Save all my bowl picks</button><p class="muted" id="saveStatus" role="status"></p>');
   if(final){
    const section=document.createElement('section');section.className='game';section.innerHTML='<h2>Championship tiebreaker</h2><p class="muted">Enter each predicted finalist’s score. Only the combined total counts, regardless of the actual teams.</p><div class="teams"><label><span id="scoreAwayName"></span><input id="scoreAway" type="number" min="0" max="300" step="1" style="width:100%;padding:12px"></label><label><span id="scoreHomeName"></span><input id="scoreHome" type="number" min="0" max="300" step="1" style="width:100%;padding:12px"></label></div><p id="scoreTotal"></p>';
    root.querySelector('#cfpBracket').after(section);
@@ -47,6 +50,7 @@ async function load(success){
    if(count()!==games.length){msg.textContent='Please choose a winner for every game before submitting.';return}
    if(final){const a=picks._scoreAway,b=picks._scoreHome;if(!/^\d{1,3}$/.test(a??'')||!/^\d{1,3}$/.test(b??'')||Number(a)>300||Number(b)>300){msg.textContent='Enter both championship scores (0–300).';return}if(Number(a)===Number(b)||(Number(a)>Number(b)?resolve(final.away):resolve(final.home))!==picks[final.id]){msg.textContent='The final score must match your selected champion.';return}}
    const b=root.querySelector('#savePicks');b.disabled=true;msg.textContent='Saving your selections…';
+   if(preview){msg.textContent='✓ Preview complete: all picks and championship scores passed validation. No real picks saved.';b.disabled=false;return}
    try{await call('bpk_submit',{p_token:token,p_picks:picks});sessionStorage.removeItem(draftKey);await load(true)}
    catch(e){msg.textContent=e.message;b.disabled=false}
   };
