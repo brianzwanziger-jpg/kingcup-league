@@ -197,7 +197,7 @@ function adminPublished(box,admin){
  const event=data.events.find(x=>x.id==='e1');
  if(event?.status==='Final'){
  finalBtn.textContent='Reverse Finalization';
- finalBtn.onclick=async()=>{if(!confirm('Reopen Bowl Pick’em standings and remove its KingCup placing points? Saved picks and game results remain unchanged.'))return;event.results={};event.status='Active';await save();await bowlDetail()};
+ finalBtn.onclick=async()=>{if(!confirm('Reopen Bowl Pick’em standings and remove its KingCup placing points? Saved picks and game results remain unchanged.'))return;event.results={};event.status='Live';await save();await bowlDetail()};
  const resend=document.createElement('button');resend.className='secondary full';resend.textContent='Send / Retry Final Rankings Push';resend.onclick=async()=>{try{await kcSendFinal(data,event);toast('Final rankings delivery checked');}catch(e){alert(e.message)}};finalBtn.after(resend);
  }else{
  finalBtn.textContent='End Season / Finalize Results';
