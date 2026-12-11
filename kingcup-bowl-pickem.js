@@ -109,7 +109,7 @@ async function bowlDetail(){
   if(isAdmin()){admin=await rpc('bpk_admin_status',{p_season:season},true);try{phones=await rpc('gd_phone_list',{},true)||{}}catch{}}
   if(state){
    await loadMatchupInfo(state.games);
-   box.innerHTML='<h3>2026–27 Bowl Picks</h3><p><b>'+state.games.length+' games</b> · Picks lock '+safe(stamp(state.deadline))+'</p><p class="note">'+(state.locked?'Picks are locked.':'Managers can still submit or update their picks.')+'</p><p><b>'+state.members.filter(m=>m.submitted).length+' of '+state.members.length+' submitted</b></p><h3>Current Bowl Standings</h3><p class="note">Tap a manager’s name to view their bowl picks'+(state.locked?'.': ' after all picks lock.')+'</p><div id="bowlLiveLeaderboard">'+leaderRows(state.members,state.games,state.locked)+'</div>'+
+   box.innerHTML='<h3>2026–27 Bowl Picks</h3><p><b>'+state.games.length+' games</b> · Picks lock '+safe(stamp(state.deadline))+'</p><p class="note" id="bowlLockStatus">'+(state.locked?'Picks are locked.':'Managers can still submit or update their picks.')+'</p><p id="bowlSubmissionCount"><b>'+state.members.filter(m=>m.submitted).length+' of '+state.members.length+' submitted</b></p><h3>Current Bowl Standings</h3><p class="note">Tap a manager’s name to view their bowl picks'+(state.locked?'.': ' after all picks lock.')+'</p><div id="bowlLiveLeaderboard">'+leaderRows(state.members,state.games,state.locked)+'</div>'+
    (state.members.length&&state.members.every(m=>m.submitted)?'':'<details><summary class="sectionhead">Bowl matchups &amp; results ('+state.games.filter(g=>!isCFP(g)).length+')</summary><div id="bowlLiveResults">'+state.games.filter(g=>!isCFP(g)).map(g=>'<div class="item"><b>'+safe(g.bowl)+'</b><div class="note">'+safe(g.away)+' vs '+safe(g.home)+' · '+safe(stamp(g.kickoff))+'</div><div>'+safe(g.winner?'Winner: '+g.winner :'Awaiting final result')+'</div></div>').join('')+'</div></details>')+
    '<details><summary class="sectionhead">College Football Playoff bracket</summary><div id="bowlLiveBracket">'+bracketView(state.games.filter(isCFP))+'</div></details>';
    if(admin){adminPublished(box,admin);commissionerDashboard(box,admin);}
@@ -225,16 +225,28 @@ function adminPublished(box,admin){
 
 }
 let bowlLeaderboardRefreshing=false;
+function updateBowlHTML(el,html){
+ if(!el||el.dataset.refreshHTML===html)return;
+ const descendants=[...el.querySelectorAll('*')];const scrolls=descendants.flatMap((x,i)=>x.scrollLeft?[{i,left:x.scrollLeft}]:[]);
+ el.innerHTML=html;el.dataset.refreshHTML=html;
+ const nodes=el.querySelectorAll('*');scrolls.forEach(x=>{if(nodes[x.i])nodes[x.i].scrollLeft=x.left});
+}
 setInterval(async()=>{
- if(bowlLeaderboardRefreshing||chosen!=='e1'||tab!=='events'||!document.getElementById('bowlLiveLeaderboard'))return;
+ const el=document.getElementById('bowlLiveLeaderboard');
+ if(bowlLeaderboardRefreshing||chosen!=='e1'||tab!=='events'||!el||document.hidden)return;
  bowlLeaderboardRefreshing=true;
  try{
   const state=await rpc('bpk_public',{p_season:season});
-  const el=document.getElementById('bowlLiveLeaderboard');
-  if(state&&el){const expanded=new Set([...el.querySelectorAll('details[data-bowl-member][open]')].map(d=>d.dataset.bowlMember));el.innerHTML=leaderRows(state.members,state.games,state.locked);el.querySelectorAll('details[data-bowl-member]').forEach(d=>{if(expanded.has(d.dataset.bowlMember))d.open=true})}
+  if(!state||!el.isConnected||chosen!=='e1'||tab!=='events')return;
+  const html=leaderRows(state.members,state.games,state.locked);
+  // Defer rebuilding expanded rows until the viewer collapses them.
+  if(!el.querySelector('details[open]'))updateBowlHTML(el,html);
   const results=document.getElementById('bowlLiveResults');
-  if(state&&results)results.innerHTML=state.games.filter(g=>!isCFP(g)).map(g=>'<div class="item"><b>'+safe(g.bowl)+'</b><div class="note">'+safe(g.away)+' vs '+safe(g.home)+' · '+safe(stamp(g.kickoff))+'</div><div>'+safe(g.winner?'Winner: '+g.winner:'Awaiting final result')+'</div></div>').join('');
- const bracket=document.getElementById('bowlLiveBracket');if(state&&bracket)bracket.innerHTML=bracketView(state.games.filter(isCFP));
+  if(results&&!results.closest('details')?.open)updateBowlHTML(results,state.games.filter(g=>!isCFP(g)).map(g=>'<div class="item"><b>'+safe(g.bowl)+'</b><div class="note">'+safe(g.away)+' vs '+safe(g.home)+' · '+safe(stamp(g.kickoff))+'</div><div>'+safe(g.winner?'Winner: '+g.winner:'Awaiting final result')+'</div></div>').join(''));
+  const bracket=document.getElementById('bowlLiveBracket');if(bracket&&!bracket.closest('details')?.open)updateBowlHTML(bracket,bracketView(state.games.filter(isCFP)));
+  const count=document.getElementById('bowlSubmissionCount');if(count){const value=state.members.filter(m=>m.submitted).length+' of '+state.members.length+' submitted';if(count.textContent!==value)count.querySelector('b').textContent=value;}
+  const status=document.getElementById('bowlLockStatus');if(status){const value=state.locked?'Picks are locked.':'Managers can still submit or update their picks.';if(status.textContent!==value)status.textContent=value;}
+  const btn=document.getElementById('bowlMyPicks');if(btn){const value='🏈 '+(state.locked?'View My Bowl Picks':'Make / Edit My Bowl Picks');if(btn.textContent!==value)btn.textContent=value;}
  }catch(err){console.warn('Bowl leaderboard refresh failed',err)}
  finally{bowlLeaderboardRefreshing=false}
 },60000);
