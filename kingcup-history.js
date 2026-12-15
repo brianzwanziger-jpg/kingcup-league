@@ -15,12 +15,28 @@ const records={
 const titles={e0:"Fantasy Football",e5:"GameDay Challenge",e1:"Bowl Pick’em",e2:"March Madness",e3:"Champion of Champions",e4:"KingCup Trophy"};
 const all=Object.entries(records).flatMap(([event,rs])=>rs.filter(([year,k])=>k).map(([year,k])=>({event,year,key:k})));
 const norm=x=>String(x||"").toLowerCase().replace(/[^a-z0-9]/g,"");
+function trophyRecords(state){
+ const out=new Map(all.map(x=>[x.event+':'+x.year,{...x,name:teams[x.key]}]));
+ for(const x of state.trophyArchive||[])if(x.event&&x.year&&x.name)out.set(x.event+':'+x.year,x);
+ const year=Number(state.season);
+ if(!Number.isInteger(year))return [...out.values()];
+ const events=(state.events||[]).filter(e=>['e0','e5','e1','e2','e3'].includes(e.id));
+ for(const e of events){
+  const winners=state.members.filter(m=>Number(e.results?.[m.id]?.place)===1);
+  if(e.status==='Final'&&winners.length===1)out.set(e.id+':'+year,{event:e.id,year,name:winners[0].name});
+ }
+ if(events.length===5&&events.every(e=>e.status==='Final'&&kcFinalRows(state,e))){
+  const board=leaderboard();if(board.length&&(!board[1]||board[0].total>board[1].total))out.set('e4:'+year,{event:'e4',year,name:board[0].m.name});
+ }
+ return [...out.values()];
+}
 function showHistory(){
+ const current=trophyRecords(data);
  const home=document.getElementById('home');
  if(home){
  const members=(Array.isArray(data.members)?data.members:[]).map(m=>{
  const key=Object.keys(teams).find(k=>norm(teams[k])===norm(m.name));
- const won=key?all.filter(x=>x.key===key):[];
+ const won=current.filter(x=>norm(x.name)===norm(m.name));
  return {m,won};
  }).sort((a,b)=>b.won.length-a.won.length||a.m.name.localeCompare(b.m.name));
  home.innerHTML='<div class="card"><h2>🏆 Trophy Rankings</h2><p class="note">Ranked by total trophies won. Tap a manager to view championships by competition.</p>'+members.map((x,i)=>{
@@ -31,12 +47,12 @@ function showHistory(){
  const race=document.getElementById('race');
  if(race&&!race.querySelector('.kc-kingcup-history')){
  const card=document.createElement('div');card.className='card kc-kingcup-history';card.style.marginTop='14px';
- card.innerHTML='<details class="kc-past-winners"><summary style="cursor:pointer;font-size:1.15em;font-weight:700">🏆 Past KingCup Winners ▾</summary><div style="padding-top:12px">'+records.e4.slice().reverse().map(([year,k])=>'<div class="item row between"><b>'+year+'</b><span>'+esc(teams[k])+' — '+esc(people[k])+'</span></div>').join('')+'</div></details>';
+ card.innerHTML='<details class="kc-past-winners"><summary style="cursor:pointer;font-size:1.15em;font-weight:700">🏆 Past KingCup Winners ▾</summary><div style="padding-top:12px">'+current.filter(x=>x.event==='e4').sort((a,b)=>b.year-a.year).map(({year,key:k,name})=>'<div class="item row between"><b>'+year+'</b><span>'+esc(name)+(k?' — '+esc(people[k]):'')+'</span></div>').join('')+'</div></details>';
  race.appendChild(card);
  }
  const detailEl=document.getElementById('eventDetail');if(detailEl&&chosen&&records[chosen]&&!detailEl.querySelector('.kc-history')){
  const card=document.createElement('div');card.className='card kc-history';card.style.marginTop='14px';
- card.innerHTML='<details><summary style="cursor:pointer;font-weight:700">🏆 Past Champions ('+titles[chosen]+')</summary><div style="padding-top:12px">'+records[chosen].slice().reverse().map(([year,k])=>'<div class="item"><b>'+year+'</b> · '+(k?esc(teams[k])+' — '+esc(people[k]):'The Caronavirus (no tournament champion)')+'</div>').join('')+'</div></details>';
+ card.innerHTML='<details><summary style="cursor:pointer;font-weight:700">🏆 Past Champions ('+titles[chosen]+')</summary><div style="padding-top:12px">'+current.filter(x=>x.event===chosen).concat(records[chosen].filter(([year,k])=>!k).map(([year])=>({year}))).sort((a,b)=>b.year-a.year).map(({year,key:k,name})=>'<div class="item"><b>'+year+'</b> · '+(name?esc(name)+(k?' — '+esc(people[k]):''):'The Caronavirus (no tournament champion)')+'</div>').join('')+'</div></details>';
  detailEl.appendChild(card);
  }
 }
