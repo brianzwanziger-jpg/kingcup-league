@@ -10,6 +10,7 @@ const officialCFP=[["cfp-f8","CFP First Round: 8/9","Indiana Hoosiers","BYU Coug
 const championshipTotal=games=>games.find(g=>g.id==='cfp-final')?.total;
 const gap=(m,games)=>{const t=championshipTotal(games),a=m.picks?._scoreAway,b=m.picks?._scoreHome;return t==null||a==null||b==null?Infinity:Math.abs(Number(a)+Number(b)-Number(t))};
 const compare=(a,b)=>b.score-a.score||(a.gap===b.gap?0:a.gap-b.gap)||a.name.localeCompare(b.name);
+const bowlGameDate=kickoff=>kickoff&&Number.isFinite(Date.parse(kickoff))?new Date(kickoff).toLocaleDateString('en-US',{timeZone:'America/Chicago',weekday:'short',month:'short',day:'numeric'}):'Date TBD';
 const gameSort=(a,b)=>Date.parse(a.kickoff)-Date.parse(b.kickoff);
 function dateInput(d){return new Date(d.getTime()-d.getTimezoneOffset()*60000).toISOString().slice(0,16)}
 async function espnGames(){
@@ -92,7 +93,7 @@ function leaderRows(members,games,locked){
   const details=locked?(m.submitted?'<div class="kc-bowl-manager-picks">'+games.filter(g=>!isCFP(g)).map(g=>{
    const pick=m.picks?.[g.id]||'No pick';
    const result=g.winner?(pick===g.winner?' ✓':' ✕'):'';
-   return '<div class="mini kc-bowl-pick-detail"><span>'+safe(g.bowl)+'</span><b>'+safe(pick)+result+'</b></div>'
+   return '<div class="mini kc-bowl-pick-detail"><span>'+safe(g.bowl)+'<small class="kc-bowl-game-date">'+safe(bowlGameDate(g.kickoff))+'</small></span><b>'+safe(pick)+result+'</b></div>'
   }).join('')+bracketView(games.filter(isCFP),m.picks)+(m.picks?._scoreAway!=null?'<p class="note">Championship prediction: '+safe(m.picks._scoreAway)+'–'+safe(m.picks._scoreHome)+' (total '+(Number(m.picks._scoreAway)+Number(m.picks._scoreHome))+')</p>':'')+'</div>':'<p class="note">No picks submitted.</p>'):'<p class="note">Selections remain private until the shared pick deadline.</p>';
   return '<details class="item kc-bowl-manager" data-bowl-member="'+safe(m.id)+'"><summary class="kc-bowl-manager-summary"><span class="kc-bowl-manager-name"><b>'+rank+'. '+safe(m.name)+'</b><small>'+(m.submitted?'Picks submitted':'Not submitted')+'</small></span><span class="kc-bowl-manager-points"><b>'+m.correct+' pt'+(m.correct===1?'':'s')+'</b>'+(locked&&m.submitted?'<small style="color:#aebfb4">Max '+maxPossible(m,games)+'</small>':'')+'<span aria-hidden="true">⌄</span></span></summary>'+details+'</details>'
  }).join('');
@@ -250,7 +251,7 @@ setInterval(async()=>{
  }catch(err){console.warn('Bowl leaderboard refresh failed',err)}
  finally{bowlLeaderboardRefreshing=false}
 },60000);
-const bowlStyle=document.createElement('style');bowlStyle.textContent='.kc-bowl-manager-summary{list-style:none;cursor:pointer;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:7px 0}.kc-bowl-manager-summary::-webkit-details-marker{display:none}.kc-bowl-manager-name{min-width:0;display:flex;flex-direction:column;gap:4px}.kc-bowl-manager-name small{font-size:12px;color:#aebfb4}.kc-bowl-manager-points{white-space:nowrap;display:flex;align-items:center;gap:11px;color:#e2ba63}.kc-bowl-manager-points span{font-size:20px;transition:transform .2s}.kc-bowl-manager[open] .kc-bowl-manager-points span{transform:rotate(180deg)}.kc-bowl-manager-picks{margin-top:8px;border-top:1px solid #365447;padding-top:8px}.kc-bowl-pick-detail{display:flex;justify-content:space-between;gap:12px;align-items:center;padding:9px 0;border-bottom:1px solid #304b40}.kc-bowl-pick-detail span{flex:1;min-width:0}.kc-bowl-pick-detail b{text-align:right;flex:1;min-width:0;overflow-wrap:anywhere}';document.head.appendChild(bowlStyle);
+const bowlStyle=document.createElement('style');bowlStyle.textContent='.kc-bowl-manager-summary{list-style:none;cursor:pointer;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:7px 0}.kc-bowl-manager-summary::-webkit-details-marker{display:none}.kc-bowl-manager-name{min-width:0;display:flex;flex-direction:column;gap:4px}.kc-bowl-manager-name small{font-size:12px;color:#aebfb4}.kc-bowl-manager-points{white-space:nowrap;display:flex;align-items:center;gap:11px;color:#e2ba63}.kc-bowl-manager-points span{font-size:20px;transition:transform .2s}.kc-bowl-manager[open] .kc-bowl-manager-points span{transform:rotate(180deg)}.kc-bowl-manager-picks{margin-top:8px;border-top:1px solid #365447;padding-top:8px}.kc-bowl-pick-detail{display:flex;justify-content:space-between;gap:12px;align-items:center;padding:9px 0;border-bottom:1px solid #304b40}.kc-bowl-pick-detail span{flex:1;min-width:0}.kc-bowl-game-date{display:block;margin-top:3px;font-size:.85em;color:#aebfb4}.kc-bowl-pick-detail b{text-align:right;flex:1;min-width:0;overflow-wrap:anywhere}';document.head.appendChild(bowlStyle);
 const previous=detail;
 detail=function(){if(chosen==='e1'&&tab==='events'){bowlDetail();return}return previous()};
 })();
