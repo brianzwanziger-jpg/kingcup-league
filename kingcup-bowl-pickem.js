@@ -84,6 +84,37 @@ function maxPossible(m,games){
  const can=(g,t,seen=new Set())=>{if(!g||!t||seen.has(g.id))return false;if(actual(g))return actual(g)===t;const next=new Set([...seen,g.id]);return [g.away,g.home].some(x=>x.startsWith('@')?can(games.find(y=>y.id===x.slice(1)),t,next):x===t)};
  return games.filter(g=>can(g,m.picks?.[g.id])).length;
 }
+
+const bowlCentralDay=new Intl.DateTimeFormat('en-US',{timeZone:'America/Chicago',year:'numeric',month:'2-digit',day:'2-digit'});
+const bowlCentralTime=new Intl.DateTimeFormat('en-US',{timeZone:'America/Chicago',hour:'numeric',minute:'2-digit'});
+function todayBowlGames(state,now=new Date()){
+ const games=state.games||[],members=state.members||[],day=bowlCentralDay.format(now);
+ const valid=games.filter(g=>g.kickoff&&Number.isFinite(Date.parse(g.kickoff)));
+ const today=valid.filter(g=>bowlCentralDay.format(new Date(g.kickoff))===day).sort(gameSort);
+ const heading='<h3 style="margin-bottom:4px">Today’s Games</h3><div class="note" style="margin-bottom:12px">'+safe(bowlGameDate(now.toISOString()))+' · Central Time</div>';
+ if(!today.length){
+  const next=valid.filter(g=>Date.parse(g.kickoff)>now.getTime()).sort(gameSort)[0];
+  return heading+'<p class="note">No bowl games scheduled today.'+(next?' Next game: '+safe(bowlGameDate(next.kickoff))+'.':'')+'</p>';
+ }
+ const resolved=t=>typeof t==='string'&&t.startsWith('@')?games.find(g=>g.id===t.slice(1))?.winner||null:t||null;
+ const submitted=members.filter(m=>m.submitted);
+ const names=people=>people.length?'<ul class="kc-bowl-today-managers">'+people.map(m=>'<li>'+safe(m.name)+'</li>').join('')+'</ul>':'<div class="note kc-bowl-today-empty">No picks</div>';
+ return heading+today.map(g=>{
+  const teams=[resolved(g.away),resolved(g.home)];
+  const title=isCFP(g)?(bracketLabel(g)||'CFP First Round'):g.bowl;
+  const label=(t,side)=>t||('Winner of '+(games.find(x=>x.id===String(side).slice(1))?.bowl||'previous game'));
+  const columns=teams.map((t,i)=>{
+   const winner=t&&g.winner===t;
+   const picked=t?submitted.filter(m=>m.picks?.[g.id]===t):[];
+   return '<div class="kc-bowl-today-team'+(winner?' kc-bowl-today-winner':'')+'"><b>'+safe(label(t,[g.away,g.home][i]))+(winner?' ✓':'')+'</b>'+(state.locked?(t?'<small class="kc-bowl-today-count">'+picked.length+' pick'+(picked.length===1?'':'s')+'</small>'+names(picked):'<p class="note">Awaiting matchup</p>'):'')+'</div>';
+  }).join('');
+  const other=state.locked?submitted.filter(m=>m.picks?.[g.id]&&!teams.includes(m.picks[g.id])):[];
+  const missing=state.locked?members.filter(m=>!m.submitted||!m.picks?.[g.id]):[];
+  const otherGroups=[...new Set(other.map(m=>m.picks[g.id]))].map(pick=>'<div class="kc-bowl-today-othergroup"><b>'+safe(pick)+'</b>'+names(other.filter(m=>m.picks[g.id]===pick))+'</div>').join('');
+  return '<div class="kc-bowl-today-game"><div class="kc-bowl-today-heading"><b>'+safe(title)+'</b><span class="note">'+safe(bowlCentralTime.format(new Date(g.kickoff)))+(g.winner?' · Final':'')+'</span></div><div class="kc-bowl-today-grid">'+columns+'</div>'+(state.locked?(other.length?'<div class="kc-bowl-today-other"><small>Other bracket picks'+(teams.every(Boolean)?' (not in matchup)':' (matchup pending)')+'</small>'+otherGroups+'</div>':'')+(missing.length?'<div class="note kc-bowl-today-other">No submitted pick: '+missing.map(m=>safe(m.name)).join(', ')+'</div>':''):'<p class="note">Manager picks are private until the deadline.</p>')+'</div>';
+ }).join('');
+}
+
 function leaderRows(members,games,locked){
  const done=games.filter(g=>g.winner).length;
  const ranked=members.slice().map(m=>({...m,correct:Number(m.correct)||0,score:Number(m.correct)||0,gap:gap(m,games)})).sort(compare);
@@ -100,7 +131,7 @@ function leaderRows(members,games,locked){
 }
 async function bowlDetail(){
  const container=$('eventDetail');if(!container)return;
- container.innerHTML='<div class="card"><div class="row between"><h2>🏈 Bowl Pick’em</h2><button class="secondary" id="closeBowl">✕</button></div><p class="note">One private pick sheet for every bowl game. Pick all winners before the first kickoff; standings update as bowl winners are recorded.</p><div id="bowlContent">Loading Bowl Pick’em…</div></div>';
+ container.innerHTML='<div class="card"><div class="row between"><h2>🏈 Bowl Pick’em</h2><button class="secondary" id="closeBowl">✕</button></div><div id="bowlContent">Loading Bowl Pick’em…</div></div>';
  container.querySelector('#closeBowl').onclick=()=>{chosen=null;container.innerHTML=''};
  const box=container.querySelector('#bowlContent');
  try{
@@ -110,13 +141,13 @@ async function bowlDetail(){
   if(isAdmin()){admin=await rpc('bpk_admin_status',{p_season:season},true);try{phones=await rpc('gd_phone_list',{},true)||{}}catch{}}
   if(state){
    await loadMatchupInfo(state.games);
-   box.innerHTML='<h3>2026–27 Bowl Picks</h3><p><b>'+state.games.length+' games</b> · Picks lock '+safe(stamp(state.deadline))+'</p><p class="note" id="bowlLockStatus">'+(state.locked?'Picks are locked.':'Managers can still submit or update their picks.')+'</p><p id="bowlSubmissionCount"><b>'+state.members.filter(m=>m.submitted).length+' of '+state.members.length+' submitted</b></p><h3>Current Bowl Standings</h3><p class="note">Tap a manager’s name to view their bowl picks'+(state.locked?'.': ' after all picks lock.')+'</p><div id="bowlLiveLeaderboard">'+leaderRows(state.members,state.games,state.locked)+'</div>'+
+   box.innerHTML='<div id="bowlTodayGames">'+todayBowlGames(state)+'</div><h3>Current Bowl Standings</h3><p class="note">Tap a manager’s name to view their bowl picks'+(state.locked?'.': ' after all picks lock.')+'</p><div id="bowlLiveLeaderboard">'+leaderRows(state.members,state.games,state.locked)+'</div>'+
    (state.members.length&&state.members.every(m=>m.submitted)?'':'<details><summary class="sectionhead">Bowl matchups &amp; results ('+state.games.filter(g=>!isCFP(g)).length+')</summary><div id="bowlLiveResults">'+state.games.filter(g=>!isCFP(g)).map(g=>'<div class="item"><b>'+safe(g.bowl)+'</b><div class="note">'+safe(g.away)+' vs '+safe(g.home)+' · '+safe(stamp(g.kickoff))+'</div><div>'+safe(g.winner?'Winner: '+g.winner :'Awaiting final result')+'</div></div>').join('')+'</div></details>')+
-   '<details><summary class="sectionhead">College Football Playoff bracket</summary><div id="bowlLiveBracket">'+bracketView(state.games.filter(isCFP))+'</div></details>';
+   '<details><summary class="sectionhead">College Football Playoff bracket</summary><div id="bowlLiveBracket">'+bracketView(state.games.filter(isCFP))+'</div></details><details style="margin-top:12px"><summary class="sectionhead">Season information</summary><p><b>'+state.games.length+' games</b> · Picks lock '+safe(stamp(state.deadline))+'</p><p class="note" id="bowlLockStatus">'+(state.locked?'Picks are locked.':'Managers can still submit or update their picks.')+'</p><p id="bowlSubmissionCount"><b>'+state.members.filter(m=>m.submitted).length+' of '+state.members.length+' submitted</b></p></details>';
    if(admin){adminPublished(box,admin);commissionerDashboard(box,admin);}
-   const entry=document.createElement('div');entry.className='item';entry.style.marginBottom='16px';
+   const entry=document.createElement('div');entry.className='item';entry.id='bowlMyPicksEntry';entry.style.marginBottom='16px';
    entry.innerHTML='<button type="button" class="full" id="bowlMyPicks" style="background:#f3d77a;color:#142019;font-weight:800">🏈 '+(state.locked?'View My Bowl Picks':'Make / Edit My Bowl Picks')+'</button><p class="note" id="bowlMyPicksStatus" role="status">Open your own private pick sheet.</p>';
-   box.prepend(entry);
+   (state.locked?box.querySelector('#bowlLiveLeaderboard'):box.querySelector('#bowlTodayGames')).after(entry);
    entry.querySelector('#bowlMyPicks').onclick=async()=>{const btn=entry.querySelector('button'),msg=entry.querySelector('#bowlMyPicksStatus');btn.disabled=true;try{const code=localStorage.getItem('kingcup-manager-push-code');if(!code)throw Error('Open your original Bowl Pick’em notification, or enable notifications with your team PIN in GameDay first.');const response=await fetch(cfg.url.replace(/\/$/,'')+'/functions/v1/kingcup-push',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'manager-bowl-link',code})});const v=await response.json();if(!response.ok||!v.url)throw Error(v.error||'Private pick sheet unavailable');location.href=v.url;}catch(e){msg.textContent=e.message;btn.disabled=false;}};
 
   }else if(admin){
@@ -239,6 +270,7 @@ setInterval(async()=>{
  try{
   const state=await rpc('bpk_public',{p_season:season});
   if(!state||!el.isConnected||chosen!=='e1'||tab!=='events')return;
+  updateBowlHTML(document.getElementById('bowlTodayGames'),todayBowlGames(state));
   const html=leaderRows(state.members,state.games,state.locked);
   // Defer rebuilding expanded rows until the viewer collapses them.
   if(!el.querySelector('details[open]'))updateBowlHTML(el,html);
@@ -247,11 +279,12 @@ setInterval(async()=>{
   const bracket=document.getElementById('bowlLiveBracket');if(bracket&&!bracket.closest('details')?.open)updateBowlHTML(bracket,bracketView(state.games.filter(isCFP)));
   const count=document.getElementById('bowlSubmissionCount');if(count){const value=state.members.filter(m=>m.submitted).length+' of '+state.members.length+' submitted';if(count.textContent!==value)count.querySelector('b').textContent=value;}
   const status=document.getElementById('bowlLockStatus');if(status){const value=state.locked?'Picks are locked.':'Managers can still submit or update their picks.';if(status.textContent!==value)status.textContent=value;}
+  const entry=document.getElementById('bowlMyPicksEntry');const anchor=state.locked?el:document.getElementById('bowlTodayGames');if(entry&&anchor&&anchor.nextElementSibling!==entry)anchor.after(entry);
   const btn=document.getElementById('bowlMyPicks');if(btn){const value='🏈 '+(state.locked?'View My Bowl Picks':'Make / Edit My Bowl Picks');if(btn.textContent!==value)btn.textContent=value;}
  }catch(err){console.warn('Bowl leaderboard refresh failed',err)}
  finally{bowlLeaderboardRefreshing=false}
 },60000);
-const bowlStyle=document.createElement('style');bowlStyle.textContent='.kc-bowl-manager-summary{list-style:none;cursor:pointer;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:7px 0}.kc-bowl-manager-summary::-webkit-details-marker{display:none}.kc-bowl-manager-name{min-width:0;display:flex;flex-direction:column;gap:4px}.kc-bowl-manager-name small{font-size:12px;color:#aebfb4}.kc-bowl-manager-points{white-space:nowrap;display:flex;align-items:center;gap:11px;color:#e2ba63}.kc-bowl-manager-points span{font-size:20px;transition:transform .2s}.kc-bowl-manager[open] .kc-bowl-manager-points span{transform:rotate(180deg)}.kc-bowl-manager-picks{margin-top:8px;border-top:1px solid #365447;padding-top:8px}.kc-bowl-pick-detail{display:flex;justify-content:space-between;gap:12px;align-items:center;padding:9px 0;border-bottom:1px solid #304b40}.kc-bowl-pick-detail span{flex:1;min-width:0}.kc-bowl-game-date{display:block;margin-top:3px;font-size:.85em;color:#aebfb4}.kc-bowl-pick-detail b{text-align:right;flex:1;min-width:0;overflow-wrap:anywhere}';document.head.appendChild(bowlStyle);
+const bowlStyle=document.createElement('style');bowlStyle.textContent='.kc-bowl-manager-summary{list-style:none;cursor:pointer;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:7px 0}.kc-bowl-manager-summary::-webkit-details-marker{display:none}.kc-bowl-manager-name{min-width:0;display:flex;flex-direction:column;gap:4px}.kc-bowl-manager-name small{font-size:12px;color:#aebfb4}.kc-bowl-manager-points{white-space:nowrap;display:flex;align-items:center;gap:11px;color:#e2ba63}.kc-bowl-manager-points span{font-size:20px;transition:transform .2s}.kc-bowl-manager[open] .kc-bowl-manager-points span{transform:rotate(180deg)}.kc-bowl-manager-picks{margin-top:8px;border-top:1px solid #365447;padding-top:8px}.kc-bowl-pick-detail{display:flex;justify-content:space-between;gap:12px;align-items:center;padding:9px 0;border-bottom:1px solid #304b40}.kc-bowl-pick-detail span{flex:1;min-width:0}.kc-bowl-game-date{display:block;margin-top:3px;font-size:.85em;color:#aebfb4}.kc-bowl-pick-detail b{text-align:right;flex:1;min-width:0;overflow-wrap:anywhere}.kc-bowl-today-game{padding:12px 0;border-top:1px solid #365447}.kc-bowl-today-heading{display:flex;align-items:baseline;justify-content:space-between;gap:8px;margin-bottom:9px}.kc-bowl-today-heading .note{white-space:nowrap;flex-shrink:0}.kc-bowl-today-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.kc-bowl-today-team{min-width:0;padding:10px 9px;background:#10231f;border:1px solid #365447;border-radius:10px;overflow-wrap:anywhere}.kc-bowl-today-team>b{display:block;color:#f0cd77}.kc-bowl-today-winner{border-color:#86d9a2}.kc-bowl-today-winner>b{color:#86d9a2}.kc-bowl-today-count{display:block;margin:4px 0 6px}.kc-bowl-today-managers{list-style:none;padding:0;margin:0;font-size:inherit}.kc-bowl-today-managers li{padding:3px 0;overflow-wrap:anywhere}.kc-bowl-today-empty{padding:3px 0}.kc-bowl-today-other{padding:8px 0 0}.kc-bowl-today-othergroup{margin-top:6px}.kc-bowl-today-othergroup>b{color:#aebfb4}';document.head.appendChild(bowlStyle);
 const previous=detail;
 detail=function(){if(chosen==='e1'&&tab==='events'){bowlDetail();return}return previous()};
 })();
